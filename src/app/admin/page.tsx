@@ -1,0 +1,25 @@
+import React from "react";
+import { redirect } from "next/navigation";
+import { getAuthenticatedAdmin, readAdminAuth } from "@/lib/adminAuth";
+import { readCmsDatabase } from "@/lib/cmsStore";
+import { AdminDashboardClient } from "@/components/admin/AdminDashboardClient";
+
+export const dynamic = "force-dynamic";
+
+export default async function AdminDashboardPage() {
+  const admin = await getAuthenticatedAdmin();
+  if (!admin) {
+    redirect("/admin/login");
+  }
+
+  const db = readCmsDatabase();
+  const auth = readAdminAuth();
+
+  return (
+    <AdminDashboardClient
+      initialDb={db}
+      initialAdminEmail={auth.email}
+      initialUsingDefaultPassword={auth.usingDefaultPassword}
+    />
+  );
+}
