@@ -4,8 +4,9 @@ import { BUNDLES, COLLECTIONS, PRODUCTS } from "@/data/products";
 import { FAQ_ITEMS, SAMPLE_REVIEWS, WHY_CHOOSE_ITEMS } from "@/data/content";
 import { siteConfig } from "@/data/siteConfig";
 import { CmsDatabaseFile, CmsProduct, SiteCmsData } from "@/lib/cmsTypes";
+import { getDataDir } from "@/lib/dataDir";
 
-const DATA_DIR = path.join(process.cwd(), "data");
+const DATA_DIR = getDataDir();
 const CMS_FILE = path.join(DATA_DIR, "cms.json");
 const BACKUPS_DIR = path.join(DATA_DIR, "backups");
 const UPLOADS_DIR = path.join(DATA_DIR, "uploads");

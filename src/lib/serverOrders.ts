@@ -4,6 +4,7 @@ import crypto from "crypto";
 import { getCmsProductById, getCmsVariantPrice, getPublishedSiteData } from "@/lib/cmsStore";
 import { upsertCustomer } from "@/lib/customerStore";
 import { calculateShipping } from "@/lib/format";
+import { getDataDir } from "@/lib/dataDir";
 
 export interface CartOrderItemInput {
   productId: string;
@@ -62,7 +63,7 @@ export interface StoredOrder {
   currency: "INR";
 }
 
-const DATA_DIR = path.join(process.cwd(), "data");
+const DATA_DIR = getDataDir();
 const ORDERS_FILE = path.join(DATA_DIR, "orders.json");
 
 function ensureDataDir() {

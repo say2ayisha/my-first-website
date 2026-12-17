@@ -1,6 +1,7 @@
 import fs from "fs";
 import path from "path";
 import crypto from "crypto";
+import { getDataDir } from "@/lib/dataDir";
 
 export interface CustomerRecord {
   id: string;
@@ -17,7 +18,7 @@ export interface CustomerRecord {
   updatedAt: string;
 }
 
-const DATA_DIR = path.join(process.cwd(), "data");
+const DATA_DIR = getDataDir();
 const CUSTOMERS_FILE = path.join(DATA_DIR, "customers.json");
 
 function ensureDir() {
