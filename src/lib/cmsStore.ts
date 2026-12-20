@@ -185,40 +185,73 @@ function atomicWriteJson(filePath: string, data: unknown) {
 
 async function syncPublishedProductsToSupabase(products: CmsProduct[]): Promise<void> {
   if (!isSupabaseConfigured()) return;
-  const supabase = getSupabaseAdmin();
-  const now = new Date().toISOString();
+  try {
+    const supabase = getSupabaseAdmin();
+    const now = new Date().toISOString();
 
-  if (products.length > 0) {
-    const rows = products.map((p) => ({
-      id: p.id,
-      slug: p.slug,
-      name: p.name,
-      price: p.price,
-      category: p.category,
-      availability: p.availability,
-      featured: p.featured,
-      featured_order: p.featuredOrder,
-      image: p.image,
-      images: p.images,
-      variants: p.variants ?? null,
-      collections: p.collections,
-      short_description: p.shortDescription,
-      updated_at: now,
-    }));
-    await supabase.from("products").upsert(rows, { onConflict: "id" });
-  }
-
-  // Remove products from mirror table that are no longer in published catalogue
-  const { data: existingRows } = await supabase.from("products").select("id");
-  if (existingRows) {
-    const activeIds = new Set(products.map((p) => p.id));
-    const staleIds = existingRows
-      .map((r: { id: string }) => r.id)
-      .filter((id) => !activeIds.has(id));
-    if (staleIds.length > 0) {
-      await supabase.from("products").delete().in("id", staleIds);
+    if (products.length > 0) {
+      const rows = products.map((p) => ({
+        id: p.id,
+        slug: p.slug,
+        name: p.name,
+        price: p.price,
+        category: p.category,
+        availability: p.availability,
+        featured: p.featured,
+        featured_order: p.featuredOrder,
+        image: p.image,
+        images: p.images,
+        variants: p.variants ?? null,
+        collections: p.collections,
+        short_description: p.shortDescription,
+        updated_at: now,
+      }));
+      await supabase.from("products").upsert(rows, { onConflict: "id" });
     }
+
+    const { data: existingRows } = await supabase.from("products").select("id");
+    if (existingRows) {
+      const activeIds = new Set(products.map((p) => p.id));
+      const staleIds = existingRows
+        .map((r: { id: string }) => r.id)
+        .filter((id) => !activeIds.has(id));
+      if (staleIds.length > 0) {
+        await supabase.from("products").delete().in("id", staleIds);
+      }
+    }
+  } catch (err) {
+    console.warn("[cmsStore] Products mirror sync skipped:", err);
   }
+}
+
+export function mergeSiteDataWithDefaults(raw: Partial<SiteCmsData> | null | undefined): SiteCmsData {
+  const defaults = buildDefaultSiteCmsData();
+  if (!raw || typeof raw !== "object") return defaults;
+
+  return {
+    company: {
+      ...defaults.company,
+      ...(raw.company || {}),
+      socialLinks: Array.isArray(raw.company?.socialLinks)
+        ? raw.company.socialLinks
+        : defaults.company.socialLinks,
+    },
+    settings: { ...defaults.settings, ...(raw.settings || {}) },
+    announcement: { ...defaults.announcement, ...(raw.announcement || {}) },
+    navigation: Array.isArray(raw.navigation) ? raw.navigation : defaults.navigation,
+    homepage: { ...defaults.homepage, ...(raw.homepage || {}) },
+    about: { ...defaults.about, ...(raw.about || {}) },
+    contactPage: { ...defaults.contactPage, ...(raw.contactPage || {}) },
+    policies: { ...defaults.policies, ...(raw.policies || {}) },
+    whyChooseItems: Array.isArray(raw.whyChooseItems)
+      ? raw.whyChooseItems
+      : defaults.whyChooseItems,
+    reviews: Array.isArray(raw.reviews) ? raw.reviews : defaults.reviews,
+    faqs: Array.isArray(raw.faqs) ? raw.faqs : defaults.faqs,
+    products: Array.isArray(raw.products) ? raw.products : defaults.products,
+    collections: Array.isArray(raw.collections) ? raw.collections : defaults.collections,
+    bundles: Array.isArray(raw.bundles) ? raw.bundles : defaults.bundles,
+  };
 }
 
 export async function readCmsDatabase(): Promise<CmsDatabaseFile> {
@@ -250,8 +283,8 @@ export async function readCmsDatabase(): Promise<CmsDatabaseFile> {
       }
 
       return {
-        published: data.published as SiteCmsData,
-        draft: data.draft as SiteCmsData,
+        published: mergeSiteDataWithDefaults(data.published as Partial<SiteCmsData>),
+        draft: mergeSiteDataWithDefaults(data.draft as Partial<SiteCmsData>),
         publishedAt: data.published_at,
         draftUpdatedAt: data.draft_updated_at,
         hasUnpublishedChanges: Boolean(data.has_unpublished_changes),

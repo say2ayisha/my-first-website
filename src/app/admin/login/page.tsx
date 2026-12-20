@@ -1,16 +1,32 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { Lock } from "lucide-react";
 
+interface HealthInfo {
+  configured: boolean;
+  connected: boolean;
+  urlHost: string;
+  keyFormat: string;
+  message: string;
+}
+
 export default function AdminLoginPage() {
-  const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [health, setHealth] = useState<HealthInfo | null>(null);
+
+  useEffect(() => {
+    fetch("/api/health", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((json) => {
+        if (json?.supabase) setHealth(json.supabase);
+      })
+      .catch(() => {});
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -21,14 +37,16 @@ export default function AdminLoginPage() {
       const res = await fetch("/api/admin/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
         body: JSON.stringify({ email, password }),
       });
       const data = await res.json();
       if (!res.ok) {
         throw new Error(data.error || "Invalid credentials.");
       }
-      router.push("/admin");
-      router.refresh();
+      // Full browser navigation guarantees the newly set HttpOnly cookie is sent and
+      // avoids stale prefetched /admin redirects in Next.js Router Cache.
+      window.location.assign("/admin");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Login failed.");
       setLoading(false);
@@ -52,7 +70,14 @@ export default function AdminLoginPage() {
           </div>
         </div>
 
-        <form onSubmit={handleSubmit} className="mt-8 space-y-5">
+        {health && !health.connected && (
+          <div className="mt-5 border border-amber-300 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">
+            <p className="font-semibold">Database Notice</p>
+            <p className="mt-0.5">{health.message}</p>
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit} method="post" className="mt-7 space-y-5">
           <div>
             <label
               htmlFor="admin-email"
@@ -62,7 +87,9 @@ export default function AdminLoginPage() {
             </label>
             <input
               id="admin-email"
+              name="email"
               type="email"
+              autoComplete="username"
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -80,7 +107,9 @@ export default function AdminLoginPage() {
             </label>
             <input
               id="admin-password"
+              name="password"
               type="password"
+              autoComplete="current-password"
               required
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -107,8 +136,8 @@ export default function AdminLoginPage() {
         <div className="mt-6 border-t border-brand-lightgrey pt-5 text-xs text-brand-charcoal/75">
           <p>
             Configure custom credentials via <code>ADMIN_EMAIL</code> / <code>ADMIN_PASSWORD</code>{" "}
-            in <code>.env.local</code>, or update your login anytime inside the{" "}
-            <strong>Security & Backups</strong> tab after signing in.
+            in Vercel Environment Variables, or update your login anytime inside{" "}
+            <strong>Backups & Security</strong> after signing in.
           </p>
           <Link
             href="/"

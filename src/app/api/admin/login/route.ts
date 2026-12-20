@@ -33,12 +33,17 @@ export async function POST(req: NextRequest) {
       usingDefaultPassword: authRecord.usingDefaultPassword,
     });
 
+    const isHttps =
+      req.headers.get("x-forwarded-proto") === "https" ||
+      req.nextUrl.protocol === "https:" ||
+      process.env.FORCE_SECURE_COOKIE === "true";
+
     res.cookies.set(ADMIN_SESSION_COOKIE, token, {
       httpOnly: true,
       sameSite: "lax",
       path: "/",
       maxAge: 60 * 60 * 24 * 7,
-      secure: Boolean(process.env.VERCEL || process.env.FORCE_SECURE_COOKIE === "true"),
+      secure: isHttps,
     });
 
     return res;

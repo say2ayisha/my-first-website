@@ -3,9 +3,22 @@ import { createClient, SupabaseClient } from "@supabase/supabase-js";
 let cachedClient: SupabaseClient | null = null;
 let cachedConfigKey = "";
 
-function cleanEnvValue(raw: string | undefined): string {
+function cleanEnvValue(raw: string | undefined, stripKeyPrefix?: string[]): string {
   if (!raw) return "";
   let val = raw.trim();
+  if (
+    (val.startsWith('"') && val.endsWith('"')) ||
+    (val.startsWith("'") && val.endsWith("'"))
+  ) {
+    val = val.slice(1, -1).trim();
+  }
+  if (stripKeyPrefix) {
+    for (const prefix of stripKeyPrefix) {
+      if (val.startsWith(`${prefix}=`)) {
+        val = val.slice(prefix.length + 1).trim();
+      }
+    }
+  }
   if (
     (val.startsWith('"') && val.endsWith('"')) ||
     (val.startsWith("'") && val.endsWith("'"))
@@ -17,9 +30,17 @@ function cleanEnvValue(raw: string | undefined): string {
 
 export function getSupabaseUrl(): string {
   let url = cleanEnvValue(
-    process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL
+    process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL,
+    ["SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_URL"]
   );
   if (!url) return "";
+
+  // Handle accidental paste of Supabase dashboard URL: https://supabase.com/dashboard/project/<ref>
+  const dashboardMatch = url.match(/supabase\.com\/dashboard\/project\/([a-z0-9]+)/i);
+  if (dashboardMatch?.[1]) {
+    url = `https://${dashboardMatch[1]}.supabase.co`;
+  }
+
   if (!/^https?:\/\//i.test(url) && url.includes(".supabase.")) {
     url = `https://${url}`;
   }
@@ -30,7 +51,8 @@ export function getSupabaseServiceKey(): string {
   return cleanEnvValue(
     process.env.SUPABASE_SERVICE_ROLE_KEY ||
       process.env.SUPABASE_SECRET_KEY ||
-      process.env.SUPABASE_KEY
+      process.env.SUPABASE_KEY,
+    ["SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_SECRET_KEY", "SUPABASE_KEY"]
   );
 }
 
@@ -75,53 +97,94 @@ export function getSupabaseAdmin(): SupabaseClient {
 export async function getSupabaseHealthStatus(): Promise<{
   configured: boolean;
   connected: boolean;
+  urlHost: string;
+  keyFormat: string;
   message: string;
 }> {
   const rawUrl = cleanEnvValue(
     process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL
   );
+  const resolvedUrl = getSupabaseUrl();
   const key = getSupabaseServiceKey();
+
+  let urlHost = "";
+  try {
+    if (resolvedUrl) urlHost = new URL(resolvedUrl).host;
+  } catch {
+    urlHost = "invalid-url";
+  }
+
+  const keyFormat = !key
+    ? "missing"
+    : key.startsWith("sb_secret_")
+    ? "sb_secret"
+    : key.startsWith("eyJ")
+    ? "jwt_service_role"
+    : key.startsWith("sb_publishable_")
+    ? "sb_publishable_wrong_key"
+    : "custom";
 
   if (!rawUrl || !key) {
     return {
       configured: false,
       connected: false,
+      urlHost,
+      keyFormat,
       message:
-        "Supabase env vars missing (SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY). Using fallback storage.",
+        "Supabase env vars missing in Vercel (need SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY).",
     };
   }
 
-  if (!isValidHttpUrl(getSupabaseUrl())) {
+  if (keyFormat === "sb_publishable_wrong_key") {
+    return {
+      configured: true,
+      connected: false,
+      urlHost,
+      keyFormat,
+      message:
+        "You pasted a publishable key (sb_publishable_...). Please use your secret / service_role key (sb_secret_... or eyJ...) for SUPABASE_SERVICE_ROLE_KEY.",
+    };
+  }
+
+  if (!isValidHttpUrl(resolvedUrl)) {
     return {
       configured: false,
       connected: false,
+      urlHost,
+      keyFormat,
       message:
-        "SUPABASE_URL is not a valid https:// URL. Using fallback storage until fixed.",
+        "SUPABASE_URL is not a valid https://xxxx.supabase.co URL. Using fallback storage until fixed.",
     };
   }
 
   try {
     const supabase = getSupabaseAdmin();
-    const { error } = await supabase
-      .from("site_cms")
-      .select("id")
-      .limit(1);
-    if (error) {
-      return {
-        configured: true,
-        connected: false,
-        message: `Supabase query error: ${error.message}. Run supabase/schema.sql in SQL Editor if tables are missing.`,
-      };
+    const tables = ["site_cms", "orders", "customers", "chat_threads", "admin_auth"];
+    for (const table of tables) {
+      const { error } = await supabase.from(table).select("*").limit(1);
+      if (error) {
+        return {
+          configured: true,
+          connected: false,
+          urlHost,
+          keyFormat,
+          message: `Supabase error on table "${table}": ${error.message}. Run supabase/schema.sql in Supabase SQL Editor.`,
+        };
+      }
     }
     return {
       configured: true,
       connected: true,
-      message: "Connected to Supabase Postgres & Storage.",
+      urlHost,
+      keyFormat,
+      message: `Connected to Supabase (${urlHost}).`,
     };
   } catch (err) {
     return {
       configured: true,
       connected: false,
+      urlHost,
+      keyFormat,
       message: err instanceof Error ? err.message : "Unable to reach Supabase.",
     };
   }

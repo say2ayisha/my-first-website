@@ -30,8 +30,9 @@ export async function PUT(req: NextRequest) {
     }
     const updated = await saveDraftSiteData(body.draft);
     return NextResponse.json(updated);
-  } catch {
-    return NextResponse.json({ error: "Failed to save draft changes." }, { status: 400 });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Failed to save draft changes.";
+    return NextResponse.json({ error: message }, { status: 400 });
   }
 }
 

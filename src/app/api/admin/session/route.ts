@@ -61,16 +61,22 @@ export async function POST(req: NextRequest) {
       message: "Admin login credentials updated securely.",
     });
 
+    const isHttps =
+      req.headers.get("x-forwarded-proto") === "https" ||
+      req.nextUrl.protocol === "https:" ||
+      process.env.FORCE_SECURE_COOKIE === "true";
+
     res.cookies.set(ADMIN_SESSION_COOKIE, token, {
       httpOnly: true,
       sameSite: "lax",
       path: "/",
       maxAge: 60 * 60 * 24 * 7,
-      secure: Boolean(process.env.VERCEL || process.env.FORCE_SECURE_COOKIE === "true"),
+      secure: isHttps,
     });
 
     return res;
-  } catch {
-    return NextResponse.json({ error: "Could not update credentials." }, { status: 400 });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Could not update credentials.";
+    return NextResponse.json({ error: message }, { status: 400 });
   }
 }

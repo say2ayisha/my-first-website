@@ -15,7 +15,8 @@ export async function POST(req: NextRequest) {
       ok: true,
       ...updated,
     });
-  } catch {
-    return NextResponse.json({ error: "Failed to publish website." }, { status: 400 });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Failed to publish website.";
+    return NextResponse.json({ error: message }, { status: 400 });
   }
 }

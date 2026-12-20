@@ -13,8 +13,25 @@ const AUTH_ROW_ID = "default";
 export const ADMIN_SESSION_COOKIE = "as_admin_session";
 export const PREVIEW_MODE_COOKIE = "as_preview_mode";
 
-const DEFAULT_ADMIN_EMAIL = process.env.ADMIN_EMAIL || "admin@ateliersurface.example";
-const DEFAULT_ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "AtelierAdmin@2026";
+function cleanEnv(raw: string | undefined, fallback: string): string {
+  if (!raw) return fallback;
+  let val = raw.trim();
+  if (
+    (val.startsWith('"') && val.endsWith('"')) ||
+    (val.startsWith("'") && val.endsWith("'"))
+  ) {
+    val = val.slice(1, -1).trim();
+  }
+  return val || fallback;
+}
+
+function getDefaultAdminEmail(): string {
+  return cleanEnv(process.env.ADMIN_EMAIL, "admin@ateliersurface.example").toLowerCase();
+}
+
+function getDefaultAdminPassword(): string {
+  return cleanEnv(process.env.ADMIN_PASSWORD, "AtelierAdmin@2026");
+}
 
 export interface AdminAuthRecord {
   email: string;
@@ -31,8 +48,9 @@ function ensureDataDir() {
 }
 
 function getSessionSecret(): string {
-  if (process.env.ADMIN_SESSION_SECRET) {
-    return process.env.ADMIN_SESSION_SECRET;
+  const envSecret = cleanEnv(process.env.ADMIN_SESSION_SECRET, "");
+  if (envSecret) {
+    return envSecret;
   }
 
   // On Vercel / serverless or when Supabase service key exists, derive a shared secret
@@ -40,7 +58,10 @@ function getSessionSecret(): string {
   const serviceKey = getSupabaseServiceKey();
   if (serviceKey || process.env.VERCEL) {
     return crypto
-      .createHmac("sha256", serviceKey || `${DEFAULT_ADMIN_EMAIL}:${DEFAULT_ADMIN_PASSWORD}`)
+      .createHmac(
+        "sha256",
+        serviceKey || `${getDefaultAdminEmail()}:${getDefaultAdminPassword()}`
+      )
       .update("atelier-surface-admin-session-v1")
       .digest("hex");
   }
@@ -61,11 +82,12 @@ function hashPassword(password: string, salt: string): string {
 function buildDefaultAuthRecord(): AdminAuthRecord {
   const salt = crypto.randomBytes(16).toString("hex");
   return {
-    email: DEFAULT_ADMIN_EMAIL.toLowerCase(),
+    email: getDefaultAdminEmail(),
     salt,
-    passwordHash: hashPassword(DEFAULT_ADMIN_PASSWORD, salt),
+    passwordHash: hashPassword(getDefaultAdminPassword(), salt),
     updatedAt: new Date().toISOString(),
-    usingDefaultPassword: !process.env.ADMIN_PASSWORD,
+    // Keep true until explicitly customized in the Admin UI so env var updates always work
+    usingDefaultPassword: true,
   };
 }
 
@@ -109,9 +131,9 @@ export async function readAdminAuth(): Promise<AdminAuthRecord> {
 
       // If user changed ADMIN_EMAIL / ADMIN_PASSWORD in Vercel env vars before customizing in UI
       if (record.usingDefaultPassword && (process.env.ADMIN_EMAIL || process.env.ADMIN_PASSWORD)) {
-        const expectedEmail = DEFAULT_ADMIN_EMAIL.toLowerCase();
+        const expectedEmail = getDefaultAdminEmail();
         const envPassMatches =
-          hashPassword(DEFAULT_ADMIN_PASSWORD, record.salt) === record.passwordHash;
+          hashPassword(getDefaultAdminPassword(), record.salt) === record.passwordHash;
         if (record.email.toLowerCase() !== expectedEmail || !envPassMatches) {
           const refreshed = buildDefaultAuthRecord();
           await supabase
