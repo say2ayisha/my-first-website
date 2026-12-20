@@ -64,15 +64,19 @@ function mapCustomerToRow(c: CustomerRecord) {
 
 export async function readCustomers(): Promise<CustomerRecord[]> {
   if (isSupabaseConfigured()) {
-    const supabase = getSupabaseAdmin();
-    const { data, error } = await supabase
-      .from("customers")
-      .select("*")
-      .order("updated_at", { ascending: false });
-    if (error) {
-      throw new Error(`Supabase customers read error: ${error.message}`);
+    try {
+      const supabase = getSupabaseAdmin();
+      const { data, error } = await supabase
+        .from("customers")
+        .select("*")
+        .order("updated_at", { ascending: false });
+      if (error) {
+        throw new Error(`Supabase customers read error: ${error.message}`);
+      }
+      return (data || []).map((r) => mapRowToCustomer(r as Record<string, unknown>));
+    } catch (err) {
+      console.error("[customerStore] Falling back to local customers:", err);
     }
-    return (data || []).map((r) => mapRowToCustomer(r as Record<string, unknown>));
   }
 
   ensureDir();

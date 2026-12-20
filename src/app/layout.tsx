@@ -7,13 +7,23 @@ import { Footer } from "@/components/Footer";
 import { CartToast } from "@/components/CartToast";
 import { DraftPreviewBanner } from "@/components/DraftPreviewBanner";
 import { LiveChatWidget } from "@/components/LiveChatWidget";
-import { getDraftSiteData, getPublishedSiteData } from "@/lib/cmsStore";
+import {
+  buildDefaultSiteCmsData,
+  getDraftSiteData,
+  getPublishedSiteData,
+} from "@/lib/cmsStore";
 import { isDraftPreviewActive } from "@/lib/adminAuth";
 
 export const dynamic = "force-dynamic";
 
 export async function generateMetadata(): Promise<Metadata> {
-  const data = await getPublishedSiteData();
+  let data;
+  try {
+    data = await getPublishedSiteData();
+  } catch (err) {
+    console.error("[RootLayout] Metadata fallback:", err);
+    data = buildDefaultSiteCmsData();
+  }
   return {
     title: {
       default: `${data.company.brandName} | Paints, Protective Coatings & Decorative Wall Finishes`,
@@ -28,8 +38,16 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const previewMode = await isDraftPreviewActive();
-  const siteData = previewMode ? await getDraftSiteData() : await getPublishedSiteData();
+  let previewMode = false;
+  let siteData;
+  try {
+    previewMode = await isDraftPreviewActive();
+    siteData = previewMode ? await getDraftSiteData() : await getPublishedSiteData();
+  } catch (err) {
+    console.error("[RootLayout] Storefront data fallback:", err);
+    previewMode = false;
+    siteData = buildDefaultSiteCmsData();
+  }
 
   return (
     <html lang="en">

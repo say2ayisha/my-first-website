@@ -42,12 +42,18 @@ interface AdminDashboardClientProps {
   initialDb: CmsDatabaseFile;
   initialAdminEmail: string;
   initialUsingDefaultPassword: boolean;
+  supabaseHealth: {
+    configured: boolean;
+    connected: boolean;
+    message: string;
+  };
 }
 
 export function AdminDashboardClient({
   initialDb,
   initialAdminEmail,
   initialUsingDefaultPassword,
+  supabaseHealth,
 }: AdminDashboardClientProps) {
   const router = useRouter();
   const { refreshStorefront } = useStorefront();
@@ -448,6 +454,16 @@ export function AdminDashboardClient({
                     Enable New Enquiry Alerts
                   </button>
                 )}
+              </div>
+
+              <div
+                className={`border px-4 py-3 text-xs ${
+                  supabaseHealth.connected
+                    ? "border-emerald-300 bg-emerald-50 text-emerald-900"
+                    : "border-amber-300 bg-amber-50 text-amber-900"
+                }`}
+              >
+                <strong>Database Status:</strong> {supabaseHealth.message}
               </div>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">

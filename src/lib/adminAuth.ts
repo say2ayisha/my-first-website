@@ -71,63 +71,67 @@ function buildDefaultAuthRecord(): AdminAuthRecord {
 
 export async function readAdminAuth(): Promise<AdminAuthRecord> {
   if (isSupabaseConfigured()) {
-    const supabase = getSupabaseAdmin();
-    const { data, error } = await supabase
-      .from("admin_auth")
-      .select("*")
-      .eq("id", AUTH_ROW_ID)
-      .maybeSingle();
+    try {
+      const supabase = getSupabaseAdmin();
+      const { data, error } = await supabase
+        .from("admin_auth")
+        .select("*")
+        .eq("id", AUTH_ROW_ID)
+        .maybeSingle();
 
-    if (error) {
-      throw new Error(`Supabase admin_auth read error: ${error.message}`);
-    }
-
-    if (!data) {
-      const initial = buildDefaultAuthRecord();
-      await supabase.from("admin_auth").upsert(
-        {
-          id: AUTH_ROW_ID,
-          email: initial.email,
-          salt: initial.salt,
-          password_hash: initial.passwordHash,
-          using_default_password: initial.usingDefaultPassword,
-          updated_at: initial.updatedAt,
-        },
-        { onConflict: "id" }
-      );
-      return initial;
-    }
-
-    const record: AdminAuthRecord = {
-      email: String(data.email),
-      salt: String(data.salt),
-      passwordHash: String(data.password_hash),
-      updatedAt: String(data.updated_at),
-      usingDefaultPassword: Boolean(data.using_default_password),
-    };
-
-    // If user changed ADMIN_EMAIL / ADMIN_PASSWORD in Vercel env vars before customizing in UI
-    if (record.usingDefaultPassword && (process.env.ADMIN_EMAIL || process.env.ADMIN_PASSWORD)) {
-      const expectedEmail = DEFAULT_ADMIN_EMAIL.toLowerCase();
-      const envPassMatches =
-        hashPassword(DEFAULT_ADMIN_PASSWORD, record.salt) === record.passwordHash;
-      if (record.email.toLowerCase() !== expectedEmail || !envPassMatches) {
-        const refreshed = buildDefaultAuthRecord();
-        await supabase
-          .from("admin_auth")
-          .update({
-            email: refreshed.email,
-            salt: refreshed.salt,
-            password_hash: refreshed.passwordHash,
-            using_default_password: refreshed.usingDefaultPassword,
-            updated_at: refreshed.updatedAt,
-          })
-          .eq("id", AUTH_ROW_ID);
-        return refreshed;
+      if (error) {
+        throw new Error(`Supabase admin_auth read error: ${error.message}`);
       }
-    }
 
-    return record;
+      if (!data) {
+        const initial = buildDefaultAuthRecord();
+        await supabase.from("admin_auth").upsert(
+          {
+            id: AUTH_ROW_ID,
+            email: initial.email,
+            salt: initial.salt,
+            password_hash: initial.passwordHash,
+            using_default_password: initial.usingDefaultPassword,
+            updated_at: initial.updatedAt,
+          },
+          { onConflict: "id" }
+        );
+        return initial;
+      }
+
+      const record: AdminAuthRecord = {
+        email: String(data.email),
+        salt: String(data.salt),
+        passwordHash: String(data.password_hash),
+        updatedAt: String(data.updated_at),
+        usingDefaultPassword: Boolean(data.using_default_password),
+      };
+
+      // If user changed ADMIN_EMAIL / ADMIN_PASSWORD in Vercel env vars before customizing in UI
+      if (record.usingDefaultPassword && (process.env.ADMIN_EMAIL || process.env.ADMIN_PASSWORD)) {
+        const expectedEmail = DEFAULT_ADMIN_EMAIL.toLowerCase();
+        const envPassMatches =
+          hashPassword(DEFAULT_ADMIN_PASSWORD, record.salt) === record.passwordHash;
+        if (record.email.toLowerCase() !== expectedEmail || !envPassMatches) {
+          const refreshed = buildDefaultAuthRecord();
+          await supabase
+            .from("admin_auth")
+            .update({
+              email: refreshed.email,
+              salt: refreshed.salt,
+              password_hash: refreshed.passwordHash,
+              using_default_password: refreshed.usingDefaultPassword,
+              updated_at: refreshed.updatedAt,
+            })
+            .eq("id", AUTH_ROW_ID);
+          return refreshed;
+        }
+      }
+
+      return record;
+    } catch (err) {
+      console.error("[adminAuth] Falling back to local/default auth record:", err);
+    }
   }
 
   ensureDataDir();

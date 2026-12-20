@@ -68,15 +68,19 @@ function mapThreadToRow(t: ChatThread) {
 
 export async function readChatThreads(): Promise<ChatThread[]> {
   if (isSupabaseConfigured()) {
-    const supabase = getSupabaseAdmin();
-    const { data, error } = await supabase
-      .from("chat_threads")
-      .select("*")
-      .order("updated_at", { ascending: false });
-    if (error) {
-      throw new Error(`Supabase chat_threads read error: ${error.message}`);
+    try {
+      const supabase = getSupabaseAdmin();
+      const { data, error } = await supabase
+        .from("chat_threads")
+        .select("*")
+        .order("updated_at", { ascending: false });
+      if (error) {
+        throw new Error(`Supabase chat_threads read error: ${error.message}`);
+      }
+      return (data || []).map((r) => mapRowToThread(r as Record<string, unknown>));
+    } catch (err) {
+      console.error("[chatStore] Falling back to local chat threads:", err);
     }
-    return (data || []).map((r) => mapRowToThread(r as Record<string, unknown>));
   }
 
   ensureDir();

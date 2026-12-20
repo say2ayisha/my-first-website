@@ -124,15 +124,19 @@ function mapOrderToRow(order: StoredOrder) {
 
 export async function readOrders(): Promise<StoredOrder[]> {
   if (isSupabaseConfigured()) {
-    const supabase = getSupabaseAdmin();
-    const { data, error } = await supabase
-      .from("orders")
-      .select("*")
-      .order("created_at", { ascending: false });
-    if (error) {
-      throw new Error(`Supabase orders read error: ${error.message}`);
+    try {
+      const supabase = getSupabaseAdmin();
+      const { data, error } = await supabase
+        .from("orders")
+        .select("*")
+        .order("created_at", { ascending: false });
+      if (error) {
+        throw new Error(`Supabase orders read error: ${error.message}`);
+      }
+      return (data || []).map((r) => mapRowToOrder(r as Record<string, unknown>));
+    } catch (err) {
+      console.error("[serverOrders] Falling back to local orders:", err);
     }
-    return (data || []).map((r) => mapRowToOrder(r as Record<string, unknown>));
   }
 
   try {

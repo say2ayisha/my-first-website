@@ -223,38 +223,42 @@ async function syncPublishedProductsToSupabase(products: CmsProduct[]): Promise<
 
 export async function readCmsDatabase(): Promise<CmsDatabaseFile> {
   if (isSupabaseConfigured()) {
-    const supabase = getSupabaseAdmin();
-    const { data, error } = await supabase
-      .from("site_cms")
-      .select("published, draft, published_at, draft_updated_at, has_unpublished_changes")
-      .eq("id", CMS_ROW_ID)
-      .maybeSingle();
+    try {
+      const supabase = getSupabaseAdmin();
+      const { data, error } = await supabase
+        .from("site_cms")
+        .select("published, draft, published_at, draft_updated_at, has_unpublished_changes")
+        .eq("id", CMS_ROW_ID)
+        .maybeSingle();
 
-    if (error) {
-      throw new Error(`Supabase site_cms read error: ${error.message}`);
-    }
+      if (error) {
+        throw new Error(`Supabase site_cms read error: ${error.message}`);
+      }
 
-    if (!data) {
-      const initial = buildDefaultSiteCmsData();
-      const now = new Date().toISOString();
-      const db: CmsDatabaseFile = {
-        published: initial,
-        draft: JSON.parse(JSON.stringify(initial)),
-        publishedAt: now,
-        draftUpdatedAt: now,
-        hasUnpublishedChanges: false,
+      if (!data) {
+        const initial = buildDefaultSiteCmsData();
+        const now = new Date().toISOString();
+        const db: CmsDatabaseFile = {
+          published: initial,
+          draft: JSON.parse(JSON.stringify(initial)),
+          publishedAt: now,
+          draftUpdatedAt: now,
+          hasUnpublishedChanges: false,
+        };
+        await writeCmsDatabase(db);
+        return db;
+      }
+
+      return {
+        published: data.published as SiteCmsData,
+        draft: data.draft as SiteCmsData,
+        publishedAt: data.published_at,
+        draftUpdatedAt: data.draft_updated_at,
+        hasUnpublishedChanges: Boolean(data.has_unpublished_changes),
       };
-      await writeCmsDatabase(db);
-      return db;
+    } catch (err) {
+      console.error("[cmsStore] Falling back to local/default CMS data:", err);
     }
-
-    return {
-      published: data.published as SiteCmsData,
-      draft: data.draft as SiteCmsData,
-      publishedAt: data.published_at,
-      draftUpdatedAt: data.draft_updated_at,
-      hasUnpublishedChanges: Boolean(data.has_unpublished_changes),
-    };
   }
 
   ensureCmsDirs();
