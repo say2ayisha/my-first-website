@@ -6,7 +6,7 @@ export async function GET(
   context: { params: Promise<{ id: string }> }
 ) {
   const { id } = await context.params;
-  const order = findOrderById(id);
+  const order = await findOrderById(id);
 
   if (!order) {
     return NextResponse.json({ error: "Order not found." }, { status: 404 });

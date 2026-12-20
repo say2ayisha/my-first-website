@@ -5,11 +5,13 @@ import { FAQ_ITEMS, SAMPLE_REVIEWS, WHY_CHOOSE_ITEMS } from "@/data/content";
 import { siteConfig } from "@/data/siteConfig";
 import { CmsDatabaseFile, CmsProduct, SiteCmsData } from "@/lib/cmsTypes";
 import { getDataDir } from "@/lib/dataDir";
+import { getSupabaseAdmin, isSupabaseConfigured } from "@/lib/supabaseAdmin";
 
 const DATA_DIR = getDataDir();
 const CMS_FILE = path.join(DATA_DIR, "cms.json");
 const BACKUPS_DIR = path.join(DATA_DIR, "backups");
 const UPLOADS_DIR = path.join(DATA_DIR, "uploads");
+const CMS_ROW_ID = "main";
 
 export function ensureCmsDirs() {
   for (const dir of [DATA_DIR, BACKUPS_DIR, UPLOADS_DIR]) {
@@ -181,7 +183,80 @@ function atomicWriteJson(filePath: string, data: unknown) {
   fs.renameSync(tmpPath, filePath);
 }
 
-export function readCmsDatabase(): CmsDatabaseFile {
+async function syncPublishedProductsToSupabase(products: CmsProduct[]): Promise<void> {
+  if (!isSupabaseConfigured()) return;
+  const supabase = getSupabaseAdmin();
+  const now = new Date().toISOString();
+
+  if (products.length > 0) {
+    const rows = products.map((p) => ({
+      id: p.id,
+      slug: p.slug,
+      name: p.name,
+      price: p.price,
+      category: p.category,
+      availability: p.availability,
+      featured: p.featured,
+      featured_order: p.featuredOrder,
+      image: p.image,
+      images: p.images,
+      variants: p.variants ?? null,
+      collections: p.collections,
+      short_description: p.shortDescription,
+      updated_at: now,
+    }));
+    await supabase.from("products").upsert(rows, { onConflict: "id" });
+  }
+
+  // Remove products from mirror table that are no longer in published catalogue
+  const { data: existingRows } = await supabase.from("products").select("id");
+  if (existingRows) {
+    const activeIds = new Set(products.map((p) => p.id));
+    const staleIds = existingRows
+      .map((r: { id: string }) => r.id)
+      .filter((id) => !activeIds.has(id));
+    if (staleIds.length > 0) {
+      await supabase.from("products").delete().in("id", staleIds);
+    }
+  }
+}
+
+export async function readCmsDatabase(): Promise<CmsDatabaseFile> {
+  if (isSupabaseConfigured()) {
+    const supabase = getSupabaseAdmin();
+    const { data, error } = await supabase
+      .from("site_cms")
+      .select("published, draft, published_at, draft_updated_at, has_unpublished_changes")
+      .eq("id", CMS_ROW_ID)
+      .maybeSingle();
+
+    if (error) {
+      throw new Error(`Supabase site_cms read error: ${error.message}`);
+    }
+
+    if (!data) {
+      const initial = buildDefaultSiteCmsData();
+      const now = new Date().toISOString();
+      const db: CmsDatabaseFile = {
+        published: initial,
+        draft: JSON.parse(JSON.stringify(initial)),
+        publishedAt: now,
+        draftUpdatedAt: now,
+        hasUnpublishedChanges: false,
+      };
+      await writeCmsDatabase(db);
+      return db;
+    }
+
+    return {
+      published: data.published as SiteCmsData,
+      draft: data.draft as SiteCmsData,
+      publishedAt: data.published_at,
+      draftUpdatedAt: data.draft_updated_at,
+      hasUnpublishedChanges: Boolean(data.has_unpublished_changes),
+    };
+  }
+
   ensureCmsDirs();
   if (!fs.existsSync(CMS_FILE)) {
     const initial = buildDefaultSiteCmsData();
@@ -217,30 +292,54 @@ export function readCmsDatabase(): CmsDatabaseFile {
   }
 }
 
-export function writeCmsDatabase(db: CmsDatabaseFile) {
+export async function writeCmsDatabase(db: CmsDatabaseFile): Promise<void> {
+  if (isSupabaseConfigured()) {
+    const supabase = getSupabaseAdmin();
+    const { error } = await supabase.from("site_cms").upsert(
+      {
+        id: CMS_ROW_ID,
+        published: db.published,
+        draft: db.draft,
+        published_at: db.publishedAt,
+        draft_updated_at: db.draftUpdatedAt,
+        has_unpublished_changes: db.hasUnpublishedChanges,
+      },
+      { onConflict: "id" }
+    );
+    if (error) {
+      throw new Error(`Supabase site_cms write error: ${error.message}`);
+    }
+    await syncPublishedProductsToSupabase(db.published.products);
+    return;
+  }
+
   atomicWriteJson(CMS_FILE, db);
 }
 
-export function getPublishedSiteData(): SiteCmsData {
-  return readCmsDatabase().published;
+export async function getPublishedSiteData(): Promise<SiteCmsData> {
+  const db = await readCmsDatabase();
+  return db.published;
 }
 
-export function getDraftSiteData(): SiteCmsData {
-  return readCmsDatabase().draft;
+export async function getDraftSiteData(): Promise<SiteCmsData> {
+  const db = await readCmsDatabase();
+  return db.draft;
 }
 
-export function saveDraftSiteData(nextDraft: SiteCmsData): CmsDatabaseFile {
-  const db = readCmsDatabase();
+export async function saveDraftSiteData(nextDraft: SiteCmsData): Promise<CmsDatabaseFile> {
+  const db = await readCmsDatabase();
   db.draft = normalizeSiteData(nextDraft);
   db.draftUpdatedAt = new Date().toISOString();
   db.hasUnpublishedChanges =
     JSON.stringify(db.draft) !== JSON.stringify(db.published);
-  writeCmsDatabase(db);
+  await writeCmsDatabase(db);
   return db;
 }
 
-export function publishDraftSiteData(overrideDraft?: SiteCmsData): CmsDatabaseFile {
-  const db = readCmsDatabase();
+export async function publishDraftSiteData(
+  overrideDraft?: SiteCmsData
+): Promise<CmsDatabaseFile> {
+  const db = await readCmsDatabase();
   if (overrideDraft) {
     db.draft = normalizeSiteData(overrideDraft);
     db.draftUpdatedAt = new Date().toISOString();
@@ -248,16 +347,16 @@ export function publishDraftSiteData(overrideDraft?: SiteCmsData): CmsDatabaseFi
   db.published = JSON.parse(JSON.stringify(db.draft));
   db.publishedAt = new Date().toISOString();
   db.hasUnpublishedChanges = false;
-  writeCmsDatabase(db);
+  await writeCmsDatabase(db);
   return db;
 }
 
-export function discardDraftChanges(): CmsDatabaseFile {
-  const db = readCmsDatabase();
+export async function discardDraftChanges(): Promise<CmsDatabaseFile> {
+  const db = await readCmsDatabase();
   db.draft = JSON.parse(JSON.stringify(db.published));
   db.draftUpdatedAt = new Date().toISOString();
   db.hasUnpublishedChanges = false;
-  writeCmsDatabase(db);
+  await writeCmsDatabase(db);
   return db;
 }
 

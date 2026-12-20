@@ -30,7 +30,7 @@ export async function PATCH(
     }
   }
 
-  const updated = updateCustomerRecord(id, patch);
+  const updated = await updateCustomerRecord(id, patch);
   if (!updated) {
     return NextResponse.json({ error: "Customer not found." }, { status: 404 });
   }
@@ -47,7 +47,7 @@ export async function DELETE(
   }
 
   const { id } = await context.params;
-  const deleted = deleteCustomer(id);
+  const deleted = await deleteCustomer(id);
   if (!deleted) {
     return NextResponse.json({ error: "Customer not found." }, { status: 404 });
   }

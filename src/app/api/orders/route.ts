@@ -34,7 +34,7 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     const { customer, items, paymentMethod } = body;
-    const liveData = getPublishedSiteData();
+    const liveData = await getPublishedSiteData();
 
     if (paymentMethod !== "cod") {
       return NextResponse.json(
@@ -55,7 +55,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: validationError }, { status: 400 });
     }
 
-    const totals = computeVerifiedOrderTotals(items);
+    const totals = await computeVerifiedOrderTotals(items);
     const order: StoredOrder = {
       orderId: generateOrderId(),
       createdAt: new Date().toISOString(),
@@ -79,7 +79,7 @@ export async function POST(req: NextRequest) {
       currency: "INR",
     };
 
-    saveOrder(order);
+    await saveOrder(order);
 
     return NextResponse.json({ order }, { status: 201 });
   } catch (err) {

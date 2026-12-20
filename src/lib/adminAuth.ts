@@ -3,10 +3,12 @@ import path from "path";
 import crypto from "crypto";
 import { cookies } from "next/headers";
 import { getDataDir } from "@/lib/dataDir";
+import { getSupabaseAdmin, getSupabaseServiceKey, isSupabaseConfigured } from "@/lib/supabaseAdmin";
 
 const DATA_DIR = getDataDir();
 const AUTH_FILE = path.join(DATA_DIR, "admin-auth.json");
 const SECRET_FILE = path.join(DATA_DIR, "session-secret.key");
+const AUTH_ROW_ID = "default";
 
 export const ADMIN_SESSION_COOKIE = "as_admin_session";
 export const PREVIEW_MODE_COOKIE = "as_preview_mode";
@@ -14,7 +16,7 @@ export const PREVIEW_MODE_COOKIE = "as_preview_mode";
 const DEFAULT_ADMIN_EMAIL = process.env.ADMIN_EMAIL || "admin@ateliersurface.example";
 const DEFAULT_ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "AtelierAdmin@2026";
 
-interface AdminAuthRecord {
+export interface AdminAuthRecord {
   email: string;
   salt: string;
   passwordHash: string;
@@ -32,6 +34,17 @@ function getSessionSecret(): string {
   if (process.env.ADMIN_SESSION_SECRET) {
     return process.env.ADMIN_SESSION_SECRET;
   }
+
+  // On Vercel / serverless or when Supabase service key exists, derive a shared secret
+  // across all lambda instances so login cookies always verify cleanly across routes.
+  const serviceKey = getSupabaseServiceKey();
+  if (serviceKey || process.env.VERCEL) {
+    return crypto
+      .createHmac("sha256", serviceKey || `${DEFAULT_ADMIN_EMAIL}:${DEFAULT_ADMIN_PASSWORD}`)
+      .update("atelier-surface-admin-session-v1")
+      .digest("hex");
+  }
+
   ensureDataDir();
   if (fs.existsSync(SECRET_FILE)) {
     return fs.readFileSync(SECRET_FILE, "utf8").trim();
@@ -45,38 +58,98 @@ function hashPassword(password: string, salt: string): string {
   return crypto.scryptSync(password, salt, 64).toString("hex");
 }
 
-export function readAdminAuth(): AdminAuthRecord {
+function buildDefaultAuthRecord(): AdminAuthRecord {
+  const salt = crypto.randomBytes(16).toString("hex");
+  return {
+    email: DEFAULT_ADMIN_EMAIL.toLowerCase(),
+    salt,
+    passwordHash: hashPassword(DEFAULT_ADMIN_PASSWORD, salt),
+    updatedAt: new Date().toISOString(),
+    usingDefaultPassword: !process.env.ADMIN_PASSWORD,
+  };
+}
+
+export async function readAdminAuth(): Promise<AdminAuthRecord> {
+  if (isSupabaseConfigured()) {
+    const supabase = getSupabaseAdmin();
+    const { data, error } = await supabase
+      .from("admin_auth")
+      .select("*")
+      .eq("id", AUTH_ROW_ID)
+      .maybeSingle();
+
+    if (error) {
+      throw new Error(`Supabase admin_auth read error: ${error.message}`);
+    }
+
+    if (!data) {
+      const initial = buildDefaultAuthRecord();
+      await supabase.from("admin_auth").upsert(
+        {
+          id: AUTH_ROW_ID,
+          email: initial.email,
+          salt: initial.salt,
+          password_hash: initial.passwordHash,
+          using_default_password: initial.usingDefaultPassword,
+          updated_at: initial.updatedAt,
+        },
+        { onConflict: "id" }
+      );
+      return initial;
+    }
+
+    const record: AdminAuthRecord = {
+      email: String(data.email),
+      salt: String(data.salt),
+      passwordHash: String(data.password_hash),
+      updatedAt: String(data.updated_at),
+      usingDefaultPassword: Boolean(data.using_default_password),
+    };
+
+    // If user changed ADMIN_EMAIL / ADMIN_PASSWORD in Vercel env vars before customizing in UI
+    if (record.usingDefaultPassword && (process.env.ADMIN_EMAIL || process.env.ADMIN_PASSWORD)) {
+      const expectedEmail = DEFAULT_ADMIN_EMAIL.toLowerCase();
+      const envPassMatches =
+        hashPassword(DEFAULT_ADMIN_PASSWORD, record.salt) === record.passwordHash;
+      if (record.email.toLowerCase() !== expectedEmail || !envPassMatches) {
+        const refreshed = buildDefaultAuthRecord();
+        await supabase
+          .from("admin_auth")
+          .update({
+            email: refreshed.email,
+            salt: refreshed.salt,
+            password_hash: refreshed.passwordHash,
+            using_default_password: refreshed.usingDefaultPassword,
+            updated_at: refreshed.updatedAt,
+          })
+          .eq("id", AUTH_ROW_ID);
+        return refreshed;
+      }
+    }
+
+    return record;
+  }
+
   ensureDataDir();
   if (!fs.existsSync(AUTH_FILE)) {
-    const salt = crypto.randomBytes(16).toString("hex");
-    const record: AdminAuthRecord = {
-      email: DEFAULT_ADMIN_EMAIL.toLowerCase(),
-      salt,
-      passwordHash: hashPassword(DEFAULT_ADMIN_PASSWORD, salt),
-      updatedAt: new Date().toISOString(),
-      usingDefaultPassword: !process.env.ADMIN_PASSWORD,
-    };
+    const record = buildDefaultAuthRecord();
     fs.writeFileSync(AUTH_FILE, JSON.stringify(record, null, 2), "utf8");
     return record;
   }
   try {
     return JSON.parse(fs.readFileSync(AUTH_FILE, "utf8")) as AdminAuthRecord;
   } catch {
-    const salt = crypto.randomBytes(16).toString("hex");
-    const record: AdminAuthRecord = {
-      email: DEFAULT_ADMIN_EMAIL.toLowerCase(),
-      salt,
-      passwordHash: hashPassword(DEFAULT_ADMIN_PASSWORD, salt),
-      updatedAt: new Date().toISOString(),
-      usingDefaultPassword: true,
-    };
+    const record = buildDefaultAuthRecord();
     fs.writeFileSync(AUTH_FILE, JSON.stringify(record, null, 2), "utf8");
     return record;
   }
 }
 
-export function verifyAdminCredentials(email: string, password: string): boolean {
-  const record = readAdminAuth();
+export async function verifyAdminCredentials(
+  email: string,
+  password: string
+): Promise<boolean> {
+  const record = await readAdminAuth();
   if (email.trim().toLowerCase() !== record.email.toLowerCase()) {
     return false;
   }
@@ -87,8 +160,10 @@ export function verifyAdminCredentials(email: string, password: string): boolean
   return crypto.timingSafeEqual(a, b);
 }
 
-export function updateAdminCredentials(newEmail: string, newPassword: string): void {
-  ensureDataDir();
+export async function updateAdminCredentials(
+  newEmail: string,
+  newPassword: string
+): Promise<void> {
   const salt = crypto.randomBytes(16).toString("hex");
   const record: AdminAuthRecord = {
     email: newEmail.trim().toLowerCase(),
@@ -97,6 +172,27 @@ export function updateAdminCredentials(newEmail: string, newPassword: string): v
     updatedAt: new Date().toISOString(),
     usingDefaultPassword: false,
   };
+
+  if (isSupabaseConfigured()) {
+    const supabase = getSupabaseAdmin();
+    const { error } = await supabase.from("admin_auth").upsert(
+      {
+        id: AUTH_ROW_ID,
+        email: record.email,
+        salt: record.salt,
+        password_hash: record.passwordHash,
+        using_default_password: false,
+        updated_at: record.updatedAt,
+      },
+      { onConflict: "id" }
+    );
+    if (error) {
+      throw new Error(`Supabase admin_auth update error: ${error.message}`);
+    }
+    return;
+  }
+
+  ensureDataDir();
   fs.writeFileSync(AUTH_FILE, JSON.stringify(record, null, 2), "utf8");
 }
 

@@ -5,6 +5,7 @@ import { getCmsProductById, getCmsVariantPrice, getPublishedSiteData } from "@/l
 import { upsertCustomer } from "@/lib/customerStore";
 import { calculateShipping } from "@/lib/format";
 import { getDataDir } from "@/lib/dataDir";
+import { getSupabaseAdmin, isSupabaseConfigured } from "@/lib/supabaseAdmin";
 
 export interface CartOrderItemInput {
   productId: string;
@@ -72,7 +73,68 @@ function ensureDataDir() {
   }
 }
 
-export function readOrders(): StoredOrder[] {
+function mapRowToOrder(row: Record<string, unknown>): StoredOrder {
+  const paymentStatus = row.payment_status as StoredOrder["paymentStatus"];
+  return {
+    orderId: String(row.order_id),
+    createdAt: String(row.created_at),
+    updatedAt: row.updated_at ? String(row.updated_at) : undefined,
+    paymentMethod: row.payment_method as StoredOrder["paymentMethod"],
+    paymentStatus,
+    orderStatus:
+      (row.order_status as OrderLifecycleStatus) ||
+      (paymentStatus === "paid" ? "confirmed" : "pending"),
+    adminNotes: row.admin_notes ? String(row.admin_notes) : undefined,
+    trackingNumber: row.tracking_number ? String(row.tracking_number) : undefined,
+    razorpayOrderId: row.razorpay_order_id ? String(row.razorpay_order_id) : undefined,
+    razorpayPaymentId: row.razorpay_payment_id ? String(row.razorpay_payment_id) : undefined,
+    razorpayRefundId: row.razorpay_refund_id ? String(row.razorpay_refund_id) : undefined,
+    customer: row.customer as CustomerShippingInput,
+    items: (row.items as VerifiedOrderItem[]) || [],
+    subtotal: Number(row.subtotal),
+    shippingCharges: Number(row.shipping_charges),
+    totalAmount: Number(row.total_amount),
+    currency: "INR",
+  };
+}
+
+function mapOrderToRow(order: StoredOrder) {
+  return {
+    order_id: order.orderId,
+    created_at: order.createdAt,
+    updated_at: order.updatedAt || new Date().toISOString(),
+    payment_method: order.paymentMethod,
+    payment_status: order.paymentStatus,
+    order_status:
+      order.orderStatus || (order.paymentStatus === "paid" ? "confirmed" : "pending"),
+    subtotal: order.subtotal,
+    shipping_charges: order.shippingCharges,
+    total_amount: order.totalAmount,
+    currency: order.currency,
+    customer_email: order.customer.email.toLowerCase(),
+    customer: order.customer,
+    items: order.items,
+    tracking_number: order.trackingNumber || null,
+    admin_notes: order.adminNotes || null,
+    razorpay_order_id: order.razorpayOrderId || null,
+    razorpay_payment_id: order.razorpayPaymentId || null,
+    razorpay_refund_id: order.razorpayRefundId || null,
+  };
+}
+
+export async function readOrders(): Promise<StoredOrder[]> {
+  if (isSupabaseConfigured()) {
+    const supabase = getSupabaseAdmin();
+    const { data, error } = await supabase
+      .from("orders")
+      .select("*")
+      .order("created_at", { ascending: false });
+    if (error) {
+      throw new Error(`Supabase orders read error: ${error.message}`);
+    }
+    return (data || []).map((r) => mapRowToOrder(r as Record<string, unknown>));
+  }
+
   try {
     ensureDataDir();
     if (!fs.existsSync(ORDERS_FILE)) {
@@ -91,15 +153,28 @@ export function readOrders(): StoredOrder[] {
   }
 }
 
-export function writeOrders(orders: StoredOrder[]): void {
+export async function writeOrders(orders: StoredOrder[]): Promise<void> {
+  if (isSupabaseConfigured()) {
+    const supabase = getSupabaseAdmin();
+    await supabase.from("orders").delete().neq("order_id", "");
+    if (orders.length > 0) {
+      const { error } = await supabase
+        .from("orders")
+        .upsert(orders.map(mapOrderToRow), { onConflict: "order_id" });
+      if (error) {
+        throw new Error(`Supabase orders write error: ${error.message}`);
+      }
+    }
+    return;
+  }
+
   ensureDataDir();
   const tmp = `${ORDERS_FILE}.${Date.now()}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(orders, null, 2), "utf8");
   fs.renameSync(tmp, ORDERS_FILE);
 }
 
-export function saveOrder(order: StoredOrder): void {
-  ensureDataDir();
+export async function saveOrder(order: StoredOrder): Promise<void> {
   const normalizedOrder: StoredOrder = {
     ...order,
     orderStatus:
@@ -107,17 +182,28 @@ export function saveOrder(order: StoredOrder): void {
     updatedAt: new Date().toISOString(),
   };
 
-  const orders = readOrders();
-  const existingIdx = orders.findIndex((o) => o.orderId === normalizedOrder.orderId);
-  if (existingIdx >= 0) {
-    orders[existingIdx] = normalizedOrder;
+  if (isSupabaseConfigured()) {
+    const supabase = getSupabaseAdmin();
+    const { error } = await supabase
+      .from("orders")
+      .upsert(mapOrderToRow(normalizedOrder), { onConflict: "order_id" });
+    if (error) {
+      throw new Error(`Supabase order save error: ${error.message}`);
+    }
   } else {
-    orders.unshift(normalizedOrder);
+    ensureDataDir();
+    const orders = await readOrders();
+    const existingIdx = orders.findIndex((o) => o.orderId === normalizedOrder.orderId);
+    if (existingIdx >= 0) {
+      orders[existingIdx] = normalizedOrder;
+    } else {
+      orders.unshift(normalizedOrder);
+    }
+    await writeOrders(orders);
   }
-  writeOrders(orders);
 
   // Sync customer directory automatically
-  upsertCustomer({
+  await upsertCustomer({
     fullName: normalizedOrder.customer.fullName,
     email: normalizedOrder.customer.email,
     phone: normalizedOrder.customer.phone,
@@ -129,12 +215,23 @@ export function saveOrder(order: StoredOrder): void {
   });
 }
 
-export function findOrderById(orderId: string): StoredOrder | undefined {
-  const orders = readOrders();
+export async function findOrderById(orderId: string): Promise<StoredOrder | undefined> {
+  if (isSupabaseConfigured()) {
+    const supabase = getSupabaseAdmin();
+    const { data, error } = await supabase
+      .from("orders")
+      .select("*")
+      .eq("order_id", orderId)
+      .maybeSingle();
+    if (error || !data) return undefined;
+    return mapRowToOrder(data as Record<string, unknown>);
+  }
+
+  const orders = await readOrders();
   return orders.find((o) => o.orderId === orderId);
 }
 
-export function updateOrderAdmin(
+export async function updateOrderAdmin(
   orderId: string,
   updates: {
     orderStatus?: OrderLifecycleStatus;
@@ -143,8 +240,27 @@ export function updateOrderAdmin(
     trackingNumber?: string;
     razorpayRefundId?: string;
   }
-): StoredOrder | null {
-  const orders = readOrders();
+): Promise<StoredOrder | null> {
+  if (isSupabaseConfigured()) {
+    const existing = await findOrderById(orderId);
+    if (!existing) return null;
+    const merged: StoredOrder = {
+      ...existing,
+      ...updates,
+      updatedAt: new Date().toISOString(),
+    };
+    const supabase = getSupabaseAdmin();
+    const { error } = await supabase
+      .from("orders")
+      .update(mapOrderToRow(merged))
+      .eq("order_id", orderId);
+    if (error) {
+      throw new Error(`Supabase order update error: ${error.message}`);
+    }
+    return merged;
+  }
+
+  const orders = await readOrders();
   const idx = orders.findIndex((o) => o.orderId === orderId);
   if (idx < 0) return null;
 
@@ -153,15 +269,25 @@ export function updateOrderAdmin(
     ...updates,
     updatedAt: new Date().toISOString(),
   };
-  writeOrders(orders);
+  await writeOrders(orders);
   return orders[idx];
 }
 
-export function deleteOrderById(orderId: string): boolean {
-  const orders = readOrders();
+export async function deleteOrderById(orderId: string): Promise<boolean> {
+  if (isSupabaseConfigured()) {
+    const supabase = getSupabaseAdmin();
+    const { data } = await supabase
+      .from("orders")
+      .delete()
+      .eq("order_id", orderId)
+      .select("order_id");
+    return Boolean(data && data.length > 0);
+  }
+
+  const orders = await readOrders();
   const next = orders.filter((o) => o.orderId !== orderId);
   if (next.length === orders.length) return false;
-  writeOrders(next);
+  await writeOrders(next);
   return true;
 }
 
@@ -169,12 +295,12 @@ export function deleteOrderById(orderId: string): boolean {
  * Computes authoritative item prices, subtotal, shipping, and total
  * strictly from live published CMS catalogue data (never trusts client prices).
  */
-export function computeVerifiedOrderTotals(items: CartOrderItemInput[]) {
+export async function computeVerifiedOrderTotals(items: CartOrderItemInput[]) {
   if (!Array.isArray(items) || items.length === 0) {
     throw new Error("Order must contain at least one item.");
   }
 
-  const liveData = getPublishedSiteData();
+  const liveData = await getPublishedSiteData();
 
   const verifiedItems: VerifiedOrderItem[] = items.map((input) => {
     const product = getCmsProductById(liveData, input.productId);
@@ -183,7 +309,9 @@ export function computeVerifiedOrderTotals(items: CartOrderItemInput[]) {
     }
 
     if (product.availability !== "available") {
-      throw new Error(`${product.name} is currently ${product.availability.replace(/_/g, " ")}.`);
+      throw new Error(
+        `${product.name} is currently ${product.availability.replace(/_/g, " ")}.`
+      );
     }
 
     const qty = Math.floor(Number(input.quantity));

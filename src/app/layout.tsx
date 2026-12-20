@@ -13,7 +13,7 @@ import { isDraftPreviewActive } from "@/lib/adminAuth";
 export const dynamic = "force-dynamic";
 
 export async function generateMetadata(): Promise<Metadata> {
-  const data = getPublishedSiteData();
+  const data = await getPublishedSiteData();
   return {
     title: {
       default: `${data.company.brandName} | Paints, Protective Coatings & Decorative Wall Finishes`,
@@ -29,7 +29,7 @@ export default async function RootLayout({
   children: React.ReactNode;
 }>) {
   const previewMode = await isDraftPreviewActive();
-  const siteData = previewMode ? getDraftSiteData() : getPublishedSiteData();
+  const siteData = previewMode ? await getDraftSiteData() : await getPublishedSiteData();
 
   return (
     <html lang="en">

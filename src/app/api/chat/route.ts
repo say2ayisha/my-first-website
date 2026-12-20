@@ -9,7 +9,7 @@ export async function GET(req: NextRequest) {
   if (!threadId) {
     return NextResponse.json({ thread: null }, { status: 200 });
   }
-  const threads = readChatThreads();
+  const threads = await readChatThreads();
   const thread = threads.find((t) => t.threadId === threadId) || null;
   return NextResponse.json({ thread }, { status: 200 });
 }
@@ -36,7 +36,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Please enter a message." }, { status: 400 });
     }
 
-    const thread = createOrAppendCustomerChat({
+    const thread = await createOrAppendCustomerChat({
       threadId,
       source: "live_chat",
       customerName: customerName || "Website Visitor",
@@ -47,7 +47,7 @@ export async function POST(req: NextRequest) {
     });
 
     if (customerEmail && customerName) {
-      upsertCustomer({
+      await upsertCustomer({
         fullName: customerName,
         email: customerEmail,
         phone: customerPhone,

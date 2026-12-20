@@ -10,6 +10,6 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
 
-  const orders = readOrders();
+  const orders = await readOrders();
   return NextResponse.json({ orders });
 }

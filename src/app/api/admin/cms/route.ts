@@ -13,7 +13,7 @@ export async function GET() {
   if (!admin) {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
-  const db = readCmsDatabase();
+  const db = await readCmsDatabase();
   return NextResponse.json(db);
 }
 
@@ -28,7 +28,7 @@ export async function PUT(req: NextRequest) {
     if (!body.draft) {
       return NextResponse.json({ error: "Missing draft payload." }, { status: 400 });
     }
-    const updated = saveDraftSiteData(body.draft);
+    const updated = await saveDraftSiteData(body.draft);
     return NextResponse.json(updated);
   } catch {
     return NextResponse.json({ error: "Failed to save draft changes." }, { status: 400 });
@@ -40,6 +40,6 @@ export async function DELETE() {
   if (!admin) {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
-  const updated = discardDraftChanges();
+  const updated = await discardDraftChanges();
   return NextResponse.json(updated);
 }

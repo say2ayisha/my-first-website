@@ -10,6 +10,6 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
 
-  const threads = readChatThreads();
+  const threads = await readChatThreads();
   return NextResponse.json({ threads });
 }

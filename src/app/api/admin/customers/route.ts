@@ -12,9 +12,11 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
 
-  const customers = readCustomers();
-  const orders = readOrders();
-  const threads = readChatThreads();
+  const [customers, orders, threads] = await Promise.all([
+    readCustomers(),
+    readOrders(),
+    readChatThreads(),
+  ]);
 
   const enriched = customers.map((c) => {
     const customerOrders = orders.filter(
@@ -60,7 +62,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const record = upsertCustomer({
+    const record = await upsertCustomer({
       fullName,
       email,
       phone: String(body.phone || ""),

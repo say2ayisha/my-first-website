@@ -18,7 +18,7 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json();
-    const totals = computeVerifiedOrderTotals(body.items);
+    const totals = await computeVerifiedOrderTotals(body.items);
     const receiptId = generateOrderId();
     const amountInPaise = Math.round(totals.totalAmount * 100);
 

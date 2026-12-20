@@ -16,7 +16,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const valid = verifyAdminCredentials(String(email), String(password));
+    const valid = await verifyAdminCredentials(String(email), String(password));
     if (!valid) {
       return NextResponse.json(
         { error: "Invalid administrator email or password." },
@@ -24,7 +24,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const authRecord = readAdminAuth();
+    const authRecord = await readAdminAuth();
     const token = createSessionToken(authRecord.email);
 
     const res = NextResponse.json({
@@ -38,7 +38,7 @@ export async function POST(req: NextRequest) {
       sameSite: "lax",
       path: "/",
       maxAge: 60 * 60 * 24 * 7,
-      secure: process.env.NODE_ENV === "production" && process.env.FORCE_SECURE_COOKIE === "true",
+      secure: Boolean(process.env.VERCEL || process.env.FORCE_SECURE_COOKIE === "true"),
     });
 
     return res;

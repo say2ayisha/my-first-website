@@ -47,7 +47,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const totals = computeVerifiedOrderTotals(items);
+    const totals = await computeVerifiedOrderTotals(items);
     const order: StoredOrder = {
       orderId: generateOrderId(),
       createdAt: new Date().toISOString(),
@@ -63,7 +63,7 @@ export async function POST(req: NextRequest) {
       currency: "INR",
     };
 
-    saveOrder(order);
+    await saveOrder(order);
 
     return NextResponse.json({ verified: true, order }, { status: 201 });
   } catch (err) {

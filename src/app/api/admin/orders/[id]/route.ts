@@ -17,13 +17,13 @@ export async function PATCH(
   }
 
   const { id } = await context.params;
-  const existing = findOrderById(id);
+  const existing = await findOrderById(id);
   if (!existing) {
     return NextResponse.json({ error: "Order not found." }, { status: 404 });
   }
 
   const body = await req.json();
-  const updated = updateOrderAdmin(id, {
+  const updated = await updateOrderAdmin(id, {
     orderStatus: body.orderStatus as OrderLifecycleStatus | undefined,
     paymentStatus: body.paymentStatus,
     adminNotes: typeof body.adminNotes === "string" ? body.adminNotes : existing.adminNotes,
@@ -44,7 +44,7 @@ export async function DELETE(
   }
 
   const { id } = await context.params;
-  const deleted = deleteOrderById(id);
+  const deleted = await deleteOrderById(id);
   if (!deleted) {
     return NextResponse.json({ error: "Order not found." }, { status: 404 });
   }

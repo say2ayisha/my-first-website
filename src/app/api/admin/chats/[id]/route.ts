@@ -22,7 +22,7 @@ export async function POST(
     return NextResponse.json({ error: "Reply message cannot be empty." }, { status: 400 });
   }
 
-  const updated = addAdminReplyToThread(id, text);
+  const updated = await addAdminReplyToThread(id, text);
   if (!updated) {
     return NextResponse.json({ error: "Conversation not found." }, { status: 404 });
   }
@@ -41,7 +41,7 @@ export async function PATCH(
 
   const { id } = await context.params;
   const body = await req.json();
-  const updated = updateThreadStatus(id, body.status, body.unreadByAdmin);
+  const updated = await updateThreadStatus(id, body.status, body.unreadByAdmin);
   if (!updated) {
     return NextResponse.json({ error: "Conversation not found." }, { status: 404 });
   }
@@ -59,7 +59,7 @@ export async function DELETE(
   }
 
   const { id } = await context.params;
-  const deleted = deleteChatThread(id);
+  const deleted = await deleteChatThread(id);
   if (!deleted) {
     return NextResponse.json({ error: "Conversation not found." }, { status: 404 });
   }

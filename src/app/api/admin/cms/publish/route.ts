@@ -10,7 +10,7 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.json().catch(() => ({}));
-    const updated = publishDraftSiteData(body.draft);
+    const updated = await publishDraftSiteData(body.draft);
     return NextResponse.json({
       ok: true,
       ...updated,

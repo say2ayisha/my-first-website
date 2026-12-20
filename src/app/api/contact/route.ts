@@ -30,8 +30,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Save enquiry into persistent inbox & customer directory so admin can respond inside /admin
-    const thread = createOrAppendCustomerChat({
+    const thread = await createOrAppendCustomerChat({
       source: "contact_form",
       customerName: fullName,
       customerEmail: email,
@@ -40,7 +39,7 @@ export async function POST(req: NextRequest) {
       message,
     });
 
-    upsertCustomer({
+    await upsertCustomer({
       fullName,
       email,
       phone,
@@ -63,7 +62,7 @@ export async function POST(req: NextRequest) {
           }),
         });
       } catch {
-        // Enquiry is safely persisted in local Admin Inbox even if external webhook fails
+        // Enquiry is safely persisted in Admin Inbox even if external webhook fails
       }
     }
 

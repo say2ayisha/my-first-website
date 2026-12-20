@@ -12,8 +12,8 @@ export default async function AdminDashboardPage() {
     redirect("/admin/login");
   }
 
-  const db = readCmsDatabase();
-  const auth = readAdminAuth();
+  const db = await readCmsDatabase();
+  const auth = await readAdminAuth();
 
   return (
     <AdminDashboardClient

@@ -12,7 +12,7 @@ export async function POST(
   }
 
   const { id } = await context.params;
-  const order = findOrderById(id);
+  const order = await findOrderById(id);
   if (!order) {
     return NextResponse.json({ error: "Order not found." }, { status: 404 });
   }
@@ -59,7 +59,7 @@ export async function POST(
     }
 
     const refundData = await rzpRes.json();
-    const updated = updateOrderAdmin(id, {
+    const updated = await updateOrderAdmin(id, {
       orderStatus: "refunded",
       paymentStatus: "refunded",
       razorpayRefundId: refundData.id,
@@ -69,8 +69,7 @@ export async function POST(
     return NextResponse.json({ ok: true, gatewayRefunded: true, order: updated });
   }
 
-  // COD or unpaid order cancellation / manual refund
-  const updated = updateOrderAdmin(id, {
+  const updated = await updateOrderAdmin(id, {
     orderStatus: "cancelled",
     paymentStatus: order.paymentStatus === "paid" ? "refunded" : order.paymentStatus,
     adminNotes: `${order.adminNotes ? `${order.adminNotes}\n` : ""}Cancelled by admin: ${reason}`,

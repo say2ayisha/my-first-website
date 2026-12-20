@@ -15,7 +15,7 @@ export async function GET() {
   if (!admin) {
     return NextResponse.json({ authenticated: false }, { status: 401 });
   }
-  const auth = readAdminAuth();
+  const auth = await readAdminAuth();
   return NextResponse.json({
     authenticated: true,
     email: auth.email,
@@ -31,7 +31,8 @@ export async function POST(req: NextRequest) {
 
   try {
     const { currentPassword, newEmail, newPassword } = await req.json();
-    if (!verifyAdminCredentials(admin.email, String(currentPassword || ""))) {
+    const valid = await verifyAdminCredentials(admin.email, String(currentPassword || ""));
+    if (!valid) {
       return NextResponse.json(
         { error: "Current password is incorrect." },
         { status: 400 }
@@ -52,7 +53,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    updateAdminCredentials(String(newEmail), String(newPassword));
+    await updateAdminCredentials(String(newEmail), String(newPassword));
     const token = createSessionToken(String(newEmail).trim().toLowerCase());
     const res = NextResponse.json({
       ok: true,
@@ -65,7 +66,7 @@ export async function POST(req: NextRequest) {
       sameSite: "lax",
       path: "/",
       maxAge: 60 * 60 * 24 * 7,
-      secure: process.env.NODE_ENV === "production" && process.env.FORCE_SECURE_COOKIE === "true",
+      secure: Boolean(process.env.VERCEL || process.env.FORCE_SECURE_COOKIE === "true"),
     });
 
     return res;
