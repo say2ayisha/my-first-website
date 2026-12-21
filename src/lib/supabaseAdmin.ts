@@ -3,6 +3,30 @@ import { createClient, SupabaseClient } from "@supabase/supabase-js";
 let cachedClient: SupabaseClient | null = null;
 let cachedConfigKey = "";
 
+const SUPABASE_TIMEOUT_MS = 3500;
+
+async function fetchWithTimeout(
+  input: RequestInfo | URL,
+  init?: RequestInit
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), SUPABASE_TIMEOUT_MS);
+
+  if (init?.signal) {
+    if (init.signal.aborted) {
+      controller.abort();
+    } else {
+      init.signal.addEventListener("abort", () => controller.abort(), { once: true });
+    }
+  }
+
+  try {
+    return await fetch(input, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function cleanEnvValue(raw: string | undefined, stripKeyPrefix?: string[]): string {
   if (!raw) return "";
   let val = raw.trim();
@@ -35,7 +59,6 @@ export function getSupabaseUrl(): string {
   );
   if (!url) return "";
 
-  // Handle accidental paste of Supabase dashboard URL: https://supabase.com/dashboard/project/<ref>
   const dashboardMatch = url.match(/supabase\.com\/dashboard\/project\/([a-z0-9]+)/i);
   if (dashboardMatch?.[1]) {
     url = `https://${dashboardMatch[1]}.supabase.co`;
@@ -43,6 +66,15 @@ export function getSupabaseUrl(): string {
 
   if (!/^https?:\/\//i.test(url) && url.includes(".supabase.")) {
     url = `https://${url}`;
+  }
+
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      return parsed.origin;
+    }
+  } catch {
+    // Return cleaned string so health diagnostic can report invalid URL
   }
   return url.replace(/\/+$/, "");
 }
@@ -87,6 +119,9 @@ export function getSupabaseAdmin(): SupabaseClient {
       auth: {
         persistSession: false,
         autoRefreshToken: false,
+      },
+      global: {
+        fetch: fetchWithTimeout,
       },
     });
     cachedConfigKey = configKey;
@@ -160,18 +195,24 @@ export async function getSupabaseHealthStatus(): Promise<{
   try {
     const supabase = getSupabaseAdmin();
     const tables = ["site_cms", "orders", "customers", "chat_threads", "admin_auth"];
-    for (const table of tables) {
-      const { error } = await supabase.from(table).select("*").limit(1);
-      if (error) {
-        return {
-          configured: true,
-          connected: false,
-          urlHost,
-          keyFormat,
-          message: `Supabase error on table "${table}": ${error.message}. Run supabase/schema.sql in Supabase SQL Editor.`,
-        };
-      }
+    const results = await Promise.all(
+      tables.map(async (table) => {
+        const { error } = await supabase.from(table).select("*").limit(1);
+        return { table, error };
+      })
+    );
+
+    const failed = results.find((r) => r.error);
+    if (failed?.error) {
+      return {
+        configured: true,
+        connected: false,
+        urlHost,
+        keyFormat,
+        message: `Supabase error on table "${failed.table}": ${failed.error.message}. Run supabase/schema.sql in Supabase SQL Editor.`,
+      };
     }
+
     return {
       configured: true,
       connected: true,

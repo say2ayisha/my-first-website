@@ -1,5 +1,6 @@
 import fs from "fs";
 import path from "path";
+import { cache } from "react";
 import { BUNDLES, COLLECTIONS, PRODUCTS } from "@/data/products";
 import { FAQ_ITEMS, SAMPLE_REVIEWS, WHY_CHOOSE_ITEMS } from "@/data/content";
 import { siteConfig } from "@/data/siteConfig";
@@ -294,40 +295,44 @@ export async function readCmsDatabase(): Promise<CmsDatabaseFile> {
     }
   }
 
-  ensureCmsDirs();
-  if (!fs.existsSync(CMS_FILE)) {
-    const initial = buildDefaultSiteCmsData();
-    const db: CmsDatabaseFile = {
-      published: initial,
-      draft: JSON.parse(JSON.stringify(initial)),
-      publishedAt: new Date().toISOString(),
-      draftUpdatedAt: new Date().toISOString(),
-      hasUnpublishedChanges: false,
-    };
-    atomicWriteJson(CMS_FILE, db);
-    return db;
-  }
-
   try {
+    ensureCmsDirs();
+    if (!fs.existsSync(CMS_FILE)) {
+      const initial = buildDefaultSiteCmsData();
+      const db: CmsDatabaseFile = {
+        published: initial,
+        draft: JSON.parse(JSON.stringify(initial)),
+        publishedAt: new Date().toISOString(),
+        draftUpdatedAt: new Date().toISOString(),
+        hasUnpublishedChanges: false,
+      };
+      atomicWriteJson(CMS_FILE, db);
+      return db;
+    }
+
     const raw = fs.readFileSync(CMS_FILE, "utf8");
     const parsed = JSON.parse(raw) as CmsDatabaseFile;
     if (!parsed.published || !parsed.draft) {
       throw new Error("Malformed CMS database");
     }
-    return parsed;
+    return {
+      ...parsed,
+      published: mergeSiteDataWithDefaults(parsed.published),
+      draft: mergeSiteDataWithDefaults(parsed.draft),
+    };
   } catch {
     const initial = buildDefaultSiteCmsData();
-    const db: CmsDatabaseFile = {
+    return {
       published: initial,
       draft: JSON.parse(JSON.stringify(initial)),
       publishedAt: new Date().toISOString(),
       draftUpdatedAt: new Date().toISOString(),
       hasUnpublishedChanges: false,
     };
-    atomicWriteJson(CMS_FILE, db);
-    return db;
   }
 }
+
+const readCmsDatabaseCached = cache(readCmsDatabase);
 
 export async function writeCmsDatabase(db: CmsDatabaseFile): Promise<void> {
   if (isSupabaseConfigured()) {
@@ -354,12 +359,12 @@ export async function writeCmsDatabase(db: CmsDatabaseFile): Promise<void> {
 }
 
 export async function getPublishedSiteData(): Promise<SiteCmsData> {
-  const db = await readCmsDatabase();
+  const db = await readCmsDatabaseCached();
   return db.published;
 }
 
 export async function getDraftSiteData(): Promise<SiteCmsData> {
-  const db = await readCmsDatabase();
+  const db = await readCmsDatabaseCached();
   return db.draft;
 }
 

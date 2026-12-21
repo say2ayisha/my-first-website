@@ -1,7 +1,7 @@
 import React from "react";
 import { redirect } from "next/navigation";
 import { getAuthenticatedAdmin, readAdminAuth } from "@/lib/adminAuth";
-import { readCmsDatabase } from "@/lib/cmsStore";
+import { buildDefaultSiteCmsData, readCmsDatabase } from "@/lib/cmsStore";
 import { getSupabaseHealthStatus } from "@/lib/supabaseAdmin";
 import { AdminDashboardClient } from "@/components/admin/AdminDashboardClient";
 
@@ -13,17 +13,48 @@ export default async function AdminDashboardPage() {
     redirect("/admin/login");
   }
 
-  const [db, auth, supabaseHealth] = await Promise.all([
-    readCmsDatabase(),
-    readAdminAuth(),
-    getSupabaseHealthStatus(),
-  ]);
+  let db;
+  try {
+    db = await readCmsDatabase();
+  } catch (err) {
+    console.error("[AdminDashboardPage] CMS fallback:", err);
+    const initial = buildDefaultSiteCmsData();
+    const now = new Date().toISOString();
+    db = {
+      published: initial,
+      draft: JSON.parse(JSON.stringify(initial)),
+      publishedAt: now,
+      draftUpdatedAt: now,
+      hasUnpublishedChanges: false,
+    };
+  }
+
+  let authEmail = admin.email;
+  let usingDefaultPassword = true;
+  try {
+    const auth = await readAdminAuth();
+    authEmail = auth.email;
+    usingDefaultPassword = auth.usingDefaultPassword;
+  } catch (err) {
+    console.error("[AdminDashboardPage] Auth fallback:", err);
+  }
+
+  let supabaseHealth = {
+    configured: false,
+    connected: false,
+    message: "Unable to check Supabase status.",
+  };
+  try {
+    supabaseHealth = await getSupabaseHealthStatus();
+  } catch (err) {
+    console.error("[AdminDashboardPage] Health check fallback:", err);
+  }
 
   return (
     <AdminDashboardClient
       initialDb={db}
-      initialAdminEmail={auth.email}
-      initialUsingDefaultPassword={auth.usingDefaultPassword}
+      initialAdminEmail={authEmail}
+      initialUsingDefaultPassword={usingDefaultPassword}
       supabaseHealth={supabaseHealth}
     />
   );
