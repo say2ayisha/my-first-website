@@ -3,7 +3,7 @@ import { createClient, SupabaseClient } from "@supabase/supabase-js";
 let cachedClient: SupabaseClient | null = null;
 let cachedConfigKey = "";
 
-const SUPABASE_TIMEOUT_MS = 3500;
+const SUPABASE_TIMEOUT_MS = 4000;
 
 async function fetchWithTimeout(
   input: RequestInfo | URL,
@@ -103,6 +103,18 @@ export function isSupabaseConfigured(): boolean {
   return Boolean(url && key && isValidHttpUrl(url));
 }
 
+/**
+ * Prevents production serverless deployments (Vercel) from silently writing
+ * to ephemeral /tmp storage and pretending permanent database saves succeeded.
+ */
+export function assertPersistentStorageReady(): void {
+  if (process.env.VERCEL === "1" && !isSupabaseConfigured()) {
+    throw new Error(
+      "Permanent Supabase database is not configured on Vercel. Add a valid SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in Vercel Environment Variables."
+    );
+  }
+}
+
 export function getSupabaseAdmin(): SupabaseClient {
   const url = getSupabaseUrl();
   const key = getSupabaseServiceKey();
@@ -132,6 +144,7 @@ export function getSupabaseAdmin(): SupabaseClient {
 export async function getSupabaseHealthStatus(): Promise<{
   configured: boolean;
   connected: boolean;
+  storageBucketReady: boolean;
   urlHost: string;
   keyFormat: string;
   message: string;
@@ -163,6 +176,7 @@ export async function getSupabaseHealthStatus(): Promise<{
     return {
       configured: false,
       connected: false,
+      storageBucketReady: false,
       urlHost,
       keyFormat,
       message:
@@ -174,6 +188,7 @@ export async function getSupabaseHealthStatus(): Promise<{
     return {
       configured: true,
       connected: false,
+      storageBucketReady: false,
       urlHost,
       keyFormat,
       message:
@@ -185,45 +200,70 @@ export async function getSupabaseHealthStatus(): Promise<{
     return {
       configured: false,
       connected: false,
+      storageBucketReady: false,
       urlHost,
       keyFormat,
       message:
-        "SUPABASE_URL is not a valid https://xxxx.supabase.co URL. Using fallback storage until fixed.",
+        "SUPABASE_URL is not a valid https://xxxx.supabase.co URL. Check Project Settings → API → Project URL.",
     };
   }
 
   try {
     const supabase = getSupabaseAdmin();
-    const tables = ["site_cms", "orders", "customers", "chat_threads", "admin_auth"];
-    const results = await Promise.all(
-      tables.map(async (table) => {
-        const { error } = await supabase.from(table).select("*").limit(1);
-        return { table, error };
-      })
-    );
+    const tables = [
+      "site_cms",
+      "products",
+      "orders",
+      "customers",
+      "chat_threads",
+      "admin_auth",
+      "site_backups",
+    ];
+    const [tableResults, bucketsRes] = await Promise.all([
+      Promise.all(
+        tables.map(async (table) => {
+          const { error } = await supabase.from(table).select("*").limit(1);
+          return { table, error };
+        })
+      ),
+      supabase.storage.listBuckets(),
+    ]);
 
-    const failed = results.find((r) => r.error);
+    const failed = tableResults.find((r) => r.error);
     if (failed?.error) {
+      const errMsg = failed.error.message || "Unknown query error";
+      const isDnsOrNetwork = /fetch failed|enotfound|econnrefused|aborted/i.test(errMsg);
       return {
         configured: true,
         connected: false,
+        storageBucketReady: false,
         urlHost,
         keyFormat,
-        message: `Supabase error on table "${failed.table}": ${failed.error.message}. Run supabase/schema.sql in Supabase SQL Editor.`,
+        message: isDnsOrNetwork
+          ? `Cannot reach ${urlHost} (${errMsg}). Verify that this Supabase project exists, is not paused/deleted, and SUPABASE_URL matches Project Settings → API → Project URL.`
+          : `Supabase error on table "${failed.table}": ${errMsg}. Run supabase/schema.sql in Supabase SQL Editor.`,
       };
     }
+
+    const storageBucketReady = Boolean(
+      bucketsRes.data?.some((b) => b.name === "media")
+    );
 
     return {
       configured: true,
       connected: true,
+      storageBucketReady,
       urlHost,
       keyFormat,
-      message: `Connected to Supabase (${urlHost}).`,
+      message: storageBucketReady
+        ? `Connected to Supabase (${urlHost}) with Postgres & Media Storage ready.`
+        : `Connected to Supabase (${urlHost}), but "media" storage bucket is missing (auto-created on first upload or via schema.sql).`,
     };
   } catch (err) {
     return {
       configured: true,
       connected: false,
+      storageBucketReady: false,
       urlHost,
       keyFormat,
       message: err instanceof Error ? err.message : "Unable to reach Supabase.",

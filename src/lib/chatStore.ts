@@ -2,7 +2,11 @@ import fs from "fs";
 import path from "path";
 import crypto from "crypto";
 import { getDataDir } from "@/lib/dataDir";
-import { getSupabaseAdmin, isSupabaseConfigured } from "@/lib/supabaseAdmin";
+import {
+  assertPersistentStorageReady,
+  getSupabaseAdmin,
+  isSupabaseConfigured,
+} from "@/lib/supabaseAdmin";
 
 export interface ChatMessage {
   id: string;
@@ -94,6 +98,7 @@ export async function readChatThreads(): Promise<ChatThread[]> {
 }
 
 export async function writeChatThreads(threads: ChatThread[]): Promise<void> {
+  assertPersistentStorageReady();
   if (isSupabaseConfigured()) {
     const supabase = getSupabaseAdmin();
     await supabase.from("chat_threads").delete().neq("thread_id", "");
@@ -123,6 +128,7 @@ export async function createOrAppendCustomerChat(input: {
   subject?: string;
   message: string;
 }): Promise<ChatThread> {
+  assertPersistentStorageReady();
   const now = new Date().toISOString();
   const msg: ChatMessage = {
     id: `msg-${crypto.randomBytes(4).toString("hex")}`,
@@ -224,6 +230,7 @@ export async function addAdminReplyToThread(
   threadId: string,
   replyText: string
 ): Promise<ChatThread | null> {
+  assertPersistentStorageReady();
   const now = new Date().toISOString();
   const replyMsg: ChatMessage = {
     id: `msg-${crypto.randomBytes(4).toString("hex")}`,
@@ -272,6 +279,7 @@ export async function updateThreadStatus(
   status: ChatThread["status"],
   unreadByAdmin?: boolean
 ): Promise<ChatThread | null> {
+  assertPersistentStorageReady();
   if (isSupabaseConfigured()) {
     const supabase = getSupabaseAdmin();
     const { data: existingRow } = await supabase
@@ -310,6 +318,7 @@ export async function updateThreadStatus(
 }
 
 export async function deleteChatThread(threadId: string): Promise<boolean> {
+  assertPersistentStorageReady();
   if (isSupabaseConfigured()) {
     const supabase = getSupabaseAdmin();
     const { data } = await supabase

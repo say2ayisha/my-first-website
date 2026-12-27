@@ -58,7 +58,7 @@ export function ProductSlider() {
           {visibleProducts.map((product) => (
             <Link
               key={`slider-${product.id}`}
-              href={`/shop?q=${encodeURIComponent(product.name)}`}
+              href={`/products/${encodeURIComponent(product.slug)}`}
               className="group w-64 shrink-0 snap-start border border-brand-lightgrey bg-brand-white transition-shadow duration-300 hover:shadow-subtle sm:w-72"
             >
               <div className="aspect-square overflow-hidden border-b border-brand-lightgrey bg-brand-offwhite p-4">

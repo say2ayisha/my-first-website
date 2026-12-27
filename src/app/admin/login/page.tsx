@@ -5,11 +5,17 @@ import Link from "next/link";
 import { Lock } from "lucide-react";
 
 interface HealthInfo {
-  configured: boolean;
-  connected: boolean;
-  urlHost: string;
-  keyFormat: string;
-  message: string;
+  supabase?: {
+    configured: boolean;
+    connected: boolean;
+    urlHost: string;
+    keyFormat: string;
+    message: string;
+  };
+  auth?: {
+    adminCredentialsConfigured: boolean;
+    sessionSecretConfigured: boolean;
+  };
 }
 
 export default function AdminLoginPage() {
@@ -23,7 +29,7 @@ export default function AdminLoginPage() {
     fetch("/api/health", { cache: "no-store" })
       .then((r) => r.json())
       .then((json) => {
-        if (json?.supabase) setHealth(json.supabase);
+        if (json) setHealth(json);
       })
       .catch(() => {});
   }, []);
@@ -44,8 +50,6 @@ export default function AdminLoginPage() {
       if (!res.ok) {
         throw new Error(data.error || "Invalid credentials.");
       }
-      // Full browser navigation guarantees the newly set HttpOnly cookie is sent and
-      // avoids stale prefetched /admin redirects in Next.js Router Cache.
       window.location.assign("/admin");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Login failed.");
@@ -70,10 +74,20 @@ export default function AdminLoginPage() {
           </div>
         </div>
 
-        {health && !health.connected && (
-          <div className="mt-5 border border-amber-300 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">
+        {health?.auth && !health.auth.adminCredentialsConfigured && (
+          <div className="mt-5 border border-red-300 bg-red-50 p-3 text-xs leading-relaxed text-red-900">
+            <p className="font-semibold">Production Credentials Required</p>
+            <p className="mt-0.5">
+              Set <code>ADMIN_EMAIL</code>, <code>ADMIN_PASSWORD</code>, and{" "}
+              <code>ADMIN_SESSION_SECRET</code> in Vercel Environment Variables before signing in.
+            </p>
+          </div>
+        )}
+
+        {health?.supabase && !health.supabase.connected && (
+          <div className="mt-4 border border-amber-300 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">
             <p className="font-semibold">Database Notice</p>
-            <p className="mt-0.5">{health.message}</p>
+            <p className="mt-0.5">{health.supabase.message}</p>
           </div>
         )}
 
@@ -93,7 +107,7 @@ export default function AdminLoginPage() {
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="admin@ateliersurface.example"
+              placeholder="Enter administrator email"
               className="h-11 w-full border border-brand-lightgrey bg-brand-offwhite px-4 text-sm text-brand-black focus:border-brand-black focus:bg-brand-white focus:outline-none"
             />
           </div>
@@ -135,8 +149,7 @@ export default function AdminLoginPage() {
 
         <div className="mt-6 border-t border-brand-lightgrey pt-5 text-xs text-brand-charcoal/75">
           <p>
-            Configure custom credentials via <code>ADMIN_EMAIL</code> / <code>ADMIN_PASSWORD</code>{" "}
-            in Vercel Environment Variables, or update your login anytime inside{" "}
+            Manage credentials via Vercel Environment Variables or inside{" "}
             <strong>Backups & Security</strong> after signing in.
           </p>
           <Link

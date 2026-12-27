@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import { Check, ChevronLeft, ChevronRight } from "lucide-react";
 import { CmsProduct } from "@/lib/cmsTypes";
 import { useCart } from "@/context/CartContext";
@@ -68,12 +69,14 @@ export function ProductCard({ product }: ProductCardProps) {
     <article className="group flex flex-col border border-brand-lightgrey bg-brand-white transition-shadow duration-300 hover:shadow-card">
       {/* Consistent studio framing preserving full original product packaging & wall appearance */}
       <div className="relative aspect-[4/4] w-full overflow-hidden border-b border-brand-lightgrey bg-brand-offwhite p-4 sm:p-6">
-        <img
-          src={activeImage}
-          alt={product.imageAlt || product.name}
-          loading="lazy"
-          className="h-full w-full object-contain transition-transform duration-500 ease-out group-hover:scale-[1.025]"
-        />
+        <Link href={`/products/${encodeURIComponent(product.slug)}`} className="block h-full w-full">
+          <img
+            src={activeImage}
+            alt={product.imageAlt || product.name}
+            loading="lazy"
+            className="h-full w-full object-contain transition-transform duration-500 ease-out group-hover:scale-[1.025]"
+          />
+        </Link>
 
         {!isAvailable && (
           <span className="absolute left-4 top-4 border border-brand-black bg-brand-white px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-brand-black">
@@ -125,7 +128,12 @@ export function ProductCard({ product }: ProductCardProps) {
             {product.category}
           </p>
           <h3 className="mt-2 font-serif text-2xl font-medium leading-snug text-brand-black">
-            {product.name}
+            <Link
+              href={`/products/${encodeURIComponent(product.slug)}`}
+              className="hover:underline underline-offset-4"
+            >
+              {product.name}
+            </Link>
           </h3>
           <p className="mt-2 text-lg font-semibold tracking-tight text-brand-black">
             {formatINR(displayedPrice)}

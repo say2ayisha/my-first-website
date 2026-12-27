@@ -47,7 +47,9 @@ export async function POST(req: NextRequest) {
     });
 
     return res;
-  } catch {
-    return NextResponse.json({ error: "Login failed." }, { status: 400 });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Login failed.";
+    const status = message.includes("Admin login is locked") ? 503 : 400;
+    return NextResponse.json({ error: message }, { status });
   }
 }

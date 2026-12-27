@@ -81,7 +81,10 @@ export function AdminDashboardClient({
   const prevOrdersRef = React.useRef<number | null>(null);
 
   const [saving, setSaving] = useState(false);
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [statusMessage, setStatusMessage] = useState<{
+    type: "success" | "error" | "info";
+    text: string;
+  } | null>(null);
   const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
 
   useEffect(() => {
@@ -153,28 +156,43 @@ export function AdminDashboardClient({
     setHasUnpublished(true);
   };
 
-  const handleSaveDraft = async (): Promise<boolean> => {
+  const persistDraftPayload = async (
+    payload: SiteCmsData,
+    customSuccessText?: string
+  ): Promise<boolean> => {
     setSaving(true);
     setStatusMessage(null);
     try {
       const res = await fetch("/api/admin/cms", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ draft }),
+        body: JSON.stringify({ draft: payload }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Save draft failed.");
       setDraft(json.draft);
       setHasUnpublished(json.hasUnpublishedChanges);
       setDirtyLocal(false);
-      setStatusMessage("Draft saved. Preview your changes or Publish Live when ready.");
+      setStatusMessage({
+        type: "success",
+        text:
+          customSuccessText ||
+          "Draft saved permanently. Preview your changes or Publish Live when ready.",
+      });
       return true;
     } catch (err) {
-      setStatusMessage(err instanceof Error ? err.message : "Failed to save draft.");
+      setStatusMessage({
+        type: "error",
+        text: err instanceof Error ? err.message : "Failed to save draft.",
+      });
       return false;
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleSaveDraft = async (): Promise<boolean> => {
+    return persistDraftPayload(draft);
   };
 
   const handlePreviewDraft = async () => {
@@ -207,9 +225,15 @@ export function AdminDashboardClient({
       setDirtyLocal(false);
       await refreshStorefront();
       router.refresh();
-      setStatusMessage("All changes are now published on the live website.");
+      setStatusMessage({
+        type: "success",
+        text: "All changes are saved and published to the live website.",
+      });
     } catch (err) {
-      setStatusMessage(err instanceof Error ? err.message : "Publish failed.");
+      setStatusMessage({
+        type: "error",
+        text: err instanceof Error ? err.message : "Publish failed.",
+      });
     } finally {
       setSaving(false);
     }
@@ -218,15 +242,25 @@ export function AdminDashboardClient({
   const handleDiscardDraft = async () => {
     setConfirmDiscardOpen(false);
     setSaving(true);
-    const res = await fetch("/api/admin/cms", { method: "DELETE" });
-    if (res.ok) {
+    try {
+      const res = await fetch("/api/admin/cms", { method: "DELETE" });
       const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Failed to discard draft.");
       setDraft(json.draft);
       setHasUnpublished(false);
       setDirtyLocal(false);
-      setStatusMessage("Unpublished draft changes discarded.");
+      setStatusMessage({
+        type: "info",
+        text: "Unpublished draft changes discarded.",
+      });
+    } catch (err) {
+      setStatusMessage({
+        type: "error",
+        text: err instanceof Error ? err.message : "Failed to discard draft.",
+      });
+    } finally {
+      setSaving(false);
     }
-    setSaving(false);
   };
 
   const handleLogout = async () => {
@@ -365,9 +399,23 @@ export function AdminDashboardClient({
           </div>
         </div>
 
+        {!supabaseHealth.connected && (
+          <div className="border-t border-red-300 bg-red-50 px-4 py-2 text-center text-xs font-medium text-red-900">
+            Database Alert: {supabaseHealth.message}
+          </div>
+        )}
         {statusMessage && (
-          <div className="border-t border-brand-lightgrey bg-brand-offwhite px-4 py-2 text-center text-xs font-medium text-brand-black">
-            {statusMessage}
+          <div
+            role="status"
+            className={`border-t px-4 py-2 text-center text-xs font-medium ${
+              statusMessage.type === "error"
+                ? "border-red-300 bg-red-50 text-red-900"
+                : statusMessage.type === "success"
+                ? "border-emerald-300 bg-emerald-50 text-emerald-900"
+                : "border-brand-lightgrey bg-brand-offwhite text-brand-black"
+            }`}
+          >
+            {statusMessage.text}
           </div>
         )}
         {liveAlert && (
@@ -553,9 +601,14 @@ export function AdminDashboardClient({
             <AdminProductsTab
               products={draft.products}
               collections={draft.collections}
-              onChangeProducts={(nextProducts) =>
-                updateDraft({ ...draft, products: nextProducts })
-              }
+              onChangeProducts={(nextProducts) => {
+                const nextDraft = { ...draft, products: nextProducts };
+                updateDraft(nextDraft);
+                void persistDraftPayload(
+                  nextDraft,
+                  "Product changes saved to draft. Click Publish Live to update the customer storefront."
+                );
+              }}
             />
           )}
 

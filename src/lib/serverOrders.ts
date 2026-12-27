@@ -5,7 +5,11 @@ import { getCmsProductById, getCmsVariantPrice, getPublishedSiteData } from "@/l
 import { upsertCustomer } from "@/lib/customerStore";
 import { calculateShipping } from "@/lib/format";
 import { getDataDir } from "@/lib/dataDir";
-import { getSupabaseAdmin, isSupabaseConfigured } from "@/lib/supabaseAdmin";
+import {
+  assertPersistentStorageReady,
+  getSupabaseAdmin,
+  isSupabaseConfigured,
+} from "@/lib/supabaseAdmin";
 
 export interface CartOrderItemInput {
   productId: string;
@@ -158,6 +162,7 @@ export async function readOrders(): Promise<StoredOrder[]> {
 }
 
 export async function writeOrders(orders: StoredOrder[]): Promise<void> {
+  assertPersistentStorageReady();
   if (isSupabaseConfigured()) {
     const supabase = getSupabaseAdmin();
     await supabase.from("orders").delete().neq("order_id", "");
@@ -179,6 +184,7 @@ export async function writeOrders(orders: StoredOrder[]): Promise<void> {
 }
 
 export async function saveOrder(order: StoredOrder): Promise<void> {
+  assertPersistentStorageReady();
   const normalizedOrder: StoredOrder = {
     ...order,
     orderStatus:
@@ -245,6 +251,7 @@ export async function updateOrderAdmin(
     razorpayRefundId?: string;
   }
 ): Promise<StoredOrder | null> {
+  assertPersistentStorageReady();
   if (isSupabaseConfigured()) {
     const existing = await findOrderById(orderId);
     if (!existing) return null;
@@ -278,6 +285,7 @@ export async function updateOrderAdmin(
 }
 
 export async function deleteOrderById(orderId: string): Promise<boolean> {
+  assertPersistentStorageReady();
   if (isSupabaseConfigured()) {
     const supabase = getSupabaseAdmin();
     const { data } = await supabase

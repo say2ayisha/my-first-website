@@ -4,7 +4,11 @@ import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { getAuthenticatedAdmin } from "@/lib/adminAuth";
 import { getUploadsDir } from "@/lib/cmsStore";
-import { getSupabaseAdmin, isSupabaseConfigured } from "@/lib/supabaseAdmin";
+import {
+  assertPersistentStorageReady,
+  getSupabaseAdmin,
+  isSupabaseConfigured,
+} from "@/lib/supabaseAdmin";
 
 const ALLOWED_EXTENSIONS = new Set([".jpg", ".jpeg", ".png", ".webp", ".gif", ".svg"]);
 const MAX_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
@@ -62,9 +66,17 @@ export async function POST(req: NextRequest) {
       const contentType = file.type || MIME_MAP[originalExt] || "application/octet-stream";
 
       // Ensure bucket exists on first upload
-      const { data: buckets } = await supabase.storage.listBuckets();
+      const { data: buckets, error: listError } = await supabase.storage.listBuckets();
+      if (listError) {
+        throw new Error(`Supabase storage error: ${listError.message}`);
+      }
       if (!buckets?.some((b) => b.name === "media")) {
-        await supabase.storage.createBucket("media", { public: true });
+        const { error: createError } = await supabase.storage.createBucket("media", {
+          public: true,
+        });
+        if (createError) {
+          throw new Error(`Failed to create media bucket: ${createError.message}`);
+        }
       }
 
       const { error } = await supabase.storage
@@ -92,6 +104,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    assertPersistentStorageReady();
     const targetPath = path.join(getUploadsDir(), filename);
     fs.writeFileSync(targetPath, buffer);
 

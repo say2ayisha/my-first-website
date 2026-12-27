@@ -3,7 +3,12 @@ import path from "path";
 import crypto from "crypto";
 import { cookies } from "next/headers";
 import { getDataDir } from "@/lib/dataDir";
-import { getSupabaseAdmin, getSupabaseServiceKey, isSupabaseConfigured } from "@/lib/supabaseAdmin";
+import {
+  assertPersistentStorageReady,
+  getSupabaseAdmin,
+  getSupabaseServiceKey,
+  isSupabaseConfigured,
+} from "@/lib/supabaseAdmin";
 
 const DATA_DIR = getDataDir();
 const AUTH_FILE = path.join(DATA_DIR, "admin-auth.json");
@@ -171,11 +176,37 @@ export async function readAdminAuth(): Promise<AdminAuthRecord> {
   }
 }
 
+export function getAdminSecurityHealth() {
+  const hasExplicitEnv = Boolean(
+    cleanEnv(process.env.ADMIN_EMAIL, "") && cleanEnv(process.env.ADMIN_PASSWORD, "")
+  );
+  const hasSessionSecret = Boolean(cleanEnv(process.env.ADMIN_SESSION_SECRET, ""));
+  return {
+    explicitEnvCredentials: hasExplicitEnv,
+    sessionSecretConfigured: hasSessionSecret,
+    isProduction: process.env.VERCEL === "1",
+  };
+}
+
 export async function verifyAdminCredentials(
   email: string,
   password: string
 ): Promise<boolean> {
   const record = await readAdminAuth();
+
+  // On Vercel production, never allow the publicly disclosed fallback credentials unless
+  // explicit ADMIN_EMAIL + ADMIN_PASSWORD env vars or a custom DB password have been saved.
+  const security = getAdminSecurityHealth();
+  if (
+    security.isProduction &&
+    record.usingDefaultPassword &&
+    !security.explicitEnvCredentials
+  ) {
+    throw new Error(
+      "Admin login is locked on production until ADMIN_EMAIL, ADMIN_PASSWORD, and ADMIN_SESSION_SECRET are set in Vercel Environment Variables."
+    );
+  }
+
   if (email.trim().toLowerCase() !== record.email.toLowerCase()) {
     return false;
   }
@@ -190,6 +221,7 @@ export async function updateAdminCredentials(
   newEmail: string,
   newPassword: string
 ): Promise<void> {
+  assertPersistentStorageReady();
   const salt = crypto.randomBytes(16).toString("hex");
   const record: AdminAuthRecord = {
     email: newEmail.trim().toLowerCase(),

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { getAuthenticatedAdmin } from "@/lib/adminAuth";
 import {
   discardDraftChanges,
@@ -29,10 +30,11 @@ export async function PUT(req: NextRequest) {
       return NextResponse.json({ error: "Missing draft payload." }, { status: 400 });
     }
     const updated = await saveDraftSiteData(body.draft);
+    revalidatePath("/", "layout");
     return NextResponse.json(updated);
   } catch (err) {
     const message = err instanceof Error ? err.message : "Failed to save draft changes.";
-    return NextResponse.json({ error: message }, { status: 400 });
+    return NextResponse.json({ error: message }, { status: 500 });
   }
 }
 
@@ -41,6 +43,12 @@ export async function DELETE() {
   if (!admin) {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
-  const updated = await discardDraftChanges();
-  return NextResponse.json(updated);
+  try {
+    const updated = await discardDraftChanges();
+    revalidatePath("/", "layout");
+    return NextResponse.json(updated);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Failed to discard draft.";
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
 }

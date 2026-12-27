@@ -10,7 +10,11 @@ import {
 import { readOrders, writeOrders } from "@/lib/serverOrders";
 import { readCustomers, writeCustomers } from "@/lib/customerStore";
 import { readChatThreads, writeChatThreads } from "@/lib/chatStore";
-import { getSupabaseAdmin, isSupabaseConfigured } from "@/lib/supabaseAdmin";
+import {
+  assertPersistentStorageReady,
+  getSupabaseAdmin,
+  isSupabaseConfigured,
+} from "@/lib/supabaseAdmin";
 import type { CmsDatabaseFile } from "@/lib/cmsTypes";
 import type { StoredOrder } from "@/lib/serverOrders";
 import type { CustomerRecord } from "@/lib/customerStore";
@@ -183,6 +187,7 @@ export async function POST(req: NextRequest) {
   }
 
   try {
+    assertPersistentStorageReady();
     const body = await req.json();
     const action = body.action as "create" | "restore_file" | "restore_json" | "delete";
 

@@ -2,7 +2,11 @@ import fs from "fs";
 import path from "path";
 import crypto from "crypto";
 import { getDataDir } from "@/lib/dataDir";
-import { getSupabaseAdmin, isSupabaseConfigured } from "@/lib/supabaseAdmin";
+import {
+  assertPersistentStorageReady,
+  getSupabaseAdmin,
+  isSupabaseConfigured,
+} from "@/lib/supabaseAdmin";
 
 export interface CustomerRecord {
   id: string;
@@ -90,6 +94,7 @@ export async function readCustomers(): Promise<CustomerRecord[]> {
 }
 
 export async function writeCustomers(customers: CustomerRecord[]): Promise<void> {
+  assertPersistentStorageReady();
   if (isSupabaseConfigured()) {
     const supabase = getSupabaseAdmin();
     await supabase.from("customers").delete().neq("id", "");
@@ -123,6 +128,7 @@ export async function upsertCustomer(input: {
   const normalizedEmail = input.email.trim().toLowerCase();
   const now = new Date().toISOString();
 
+  assertPersistentStorageReady();
   if (isSupabaseConfigured()) {
     const supabase = getSupabaseAdmin();
     const { data: existingRow } = await supabase
@@ -222,6 +228,7 @@ export async function updateCustomerRecord(
   customerId: string,
   patch: Partial<Omit<CustomerRecord, "id" | "createdAt">>
 ): Promise<CustomerRecord | null> {
+  assertPersistentStorageReady();
   if (isSupabaseConfigured()) {
     const supabase = getSupabaseAdmin();
     const { data: existingRow } = await supabase
@@ -269,6 +276,7 @@ export async function updateCustomerNotes(
 }
 
 export async function deleteCustomer(customerId: string): Promise<boolean> {
+  assertPersistentStorageReady();
   if (isSupabaseConfigured()) {
     const supabase = getSupabaseAdmin();
     const { data } = await supabase

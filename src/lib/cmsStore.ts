@@ -6,7 +6,11 @@ import { FAQ_ITEMS, SAMPLE_REVIEWS, WHY_CHOOSE_ITEMS } from "@/data/content";
 import { siteConfig } from "@/data/siteConfig";
 import { CmsDatabaseFile, CmsProduct, SiteCmsData } from "@/lib/cmsTypes";
 import { getDataDir } from "@/lib/dataDir";
-import { getSupabaseAdmin, isSupabaseConfigured } from "@/lib/supabaseAdmin";
+import {
+  assertPersistentStorageReady,
+  getSupabaseAdmin,
+  isSupabaseConfigured,
+} from "@/lib/supabaseAdmin";
 
 const DATA_DIR = getDataDir();
 const CMS_FILE = path.join(DATA_DIR, "cms.json");
@@ -335,6 +339,8 @@ export async function readCmsDatabase(): Promise<CmsDatabaseFile> {
 const readCmsDatabaseCached = cache(readCmsDatabase);
 
 export async function writeCmsDatabase(db: CmsDatabaseFile): Promise<void> {
+  assertPersistentStorageReady();
+
   if (isSupabaseConfigured()) {
     const supabase = getSupabaseAdmin();
     const { error } = await supabase.from("site_cms").upsert(
