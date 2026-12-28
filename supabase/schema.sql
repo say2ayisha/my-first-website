@@ -110,7 +110,7 @@ create table if not exists public.site_backups (
   payload jsonb not null
 );
 
--- 8. Row-Level Security (lock down all tables to server-side service_role only)
+-- 8. Row-Level Security & Server-Side Service Role Grants
 alter table public.site_cms enable row level security;
 alter table public.products enable row level security;
 alter table public.orders enable row level security;
@@ -118,6 +118,13 @@ alter table public.customers enable row level security;
 alter table public.chat_threads enable row level security;
 alter table public.admin_auth enable row level security;
 alter table public.site_backups enable row level security;
+
+-- Ensure service_role (and sb_secret keys) have full table & schema privileges
+grant usage on schema public to service_role;
+grant all privileges on all tables in schema public to service_role;
+grant all privileges on all sequences in schema public to service_role;
+alter default privileges in schema public grant all privileges on tables to service_role;
+alter default privileges in schema public grant all privileges on sequences to service_role;
 
 -- 9. Public Storage Bucket for Uploaded Product, Logo & Banner Images
 insert into storage.buckets (id, name, public)
